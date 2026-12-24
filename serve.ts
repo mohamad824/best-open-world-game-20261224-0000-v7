@@ -24,7 +24,7 @@ const MIME = {
 };
 
 createServer((req, res) => {
-  let url = req.url || '/';
+  let url = req.url.split('?')[0] || '/';
   if (url === '/') url = '/index.html';
   const target = join(GAME_DIR, url.replace(/^\/+/, ''));
   if (!target.startsWith(GAME_DIR + '/') && target !== GAME_DIR) {

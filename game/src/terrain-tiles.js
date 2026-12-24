@@ -39,6 +39,7 @@ var HD = window.HD || (window.HD = {});
       this._buildRoads();
       this._buildCaves();
       this._buildSettlements();
+      this._buildInstancedProps();
     },
     update: function (px, pz) {
       var tx = Math.floor(px / TILE);
@@ -64,6 +65,7 @@ var HD = window.HD || (window.HD = {});
         }
       }
       this._updatePropsLOD(px, pz);
+      this._updateInstancedLOD(px, pz);
       // windmill blade rotation
       for (var i = 0; i < this.settlementMeshes.length; i++) {
         var g = this.settlementMeshes[i];
@@ -289,6 +291,85 @@ var HD = window.HD || (window.HD = {});
       shed.position.set(x, 1.6, z); shed.castShadow = true; shed.receiveShadow = true; group.add(shed);
       var log = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x5d4037 }));
       log.position.set(x, 3.4, z - 2); log.rotation.x = Math.PI / 2; group.add(log);
+    },
+    // ---------------------------------------------------------------- instanced props (grass tufts, flowers, rocks)
+    _buildInstancedProps: function () {
+      var scene = this.scene;
+      var r = HD.noise.makePRNG((HD.DEFAULT_SEED || 7) + 21);
+      var self = this;
+      var anchors = [];
+      if (HD.SETTLEMENTS) {
+        for (var i = 0; i < HD.SETTLEMENTS.length; i++) {
+          anchors.push([HD.SETTLEMENTS[i].pos[0], HD.SETTLEMENTS[i].pos[2]]);
+        }
+      }
+      anchors.push([-650, -400]);
+      anchors.push([600, 700]);
+      function pickAnchor() {
+        var a = anchors[Math.floor(r() * anchors.length)];
+        return { x: a[0] + (r() * 2 - 1) * 120, z: a[1] + (r() * 2 - 1) * 120 };
+      }
+      function scatter(n) {
+        var out = [];
+        for (var i = 0; i < n; i++) {
+          var p = pickAnchor();
+          out.push({ x: p.x, z: p.z, y: self._height(p.x, p.z) + 0.45 });
+        }
+        return out;
+      }
+      function frame(p) {
+        var m = new THREE.Matrix4();
+        m.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r() * Math.PI * 2, r() * Math.PI * 2)), new THREE.Vector3(1, 1, 1));
+        return m;
+      }
+      function buildInstanced(geo, mat, count, positions) {
+        var mesh = new THREE.InstancedMesh(geo, mat, count);
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        for (var i = 0; i < positions.length; i++) {
+          mesh.setMatrixAt(i, frame(positions[i]));
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        scene.add(mesh);
+        return mesh;
+      }
+      // grass tufts: 2000 (small green blades)
+      var grassPos = scatter(2000);
+      var grassGeo = new THREE.ConeGeometry(0.14, 0.6, 4);
+      var grassMat = new THREE.MeshStandardMaterial({ color: 0x66bb6a, flatShading: true, roughness: 1 });
+      var grassMesh = buildInstanced(grassGeo, grassMat, grassPos.length, grassPos);
+      // flowers: 300 (small pink petals)
+      var flowerPos = scatter(300);
+      var flowerGeo = new THREE.SphereGeometry(0.16, 6, 4);
+      var flowerMat = new THREE.MeshStandardMaterial({ color: 0xff80ab, flatShading: true, roughness: 1 });
+      var flowerMesh = buildInstanced(flowerGeo, flowerMat, flowerPos.length, flowerPos);
+      // rocks: 150 (grey dodecahedra)
+      var rockPos = scatter(150);
+      var rockGeo = new THREE.DodecahedronGeometry(0.5, 0);
+      var rockMat = new THREE.MeshStandardMaterial({ color: 0x8d6e63, flatShading: true, roughness: 1 });
+      var rockMesh = buildInstanced(rockGeo, rockMat, rockPos.length, rockPos);
+      this.instancedProps = { grass: grassMesh, flowers: flowerMesh, rocks: rockMesh };
+      // bounds for LOD: average position of each set
+      function avg(list) {
+        var sx = 0, sz = 0;
+        for (var i = 0; i < list.length; i++) { sx += list[i].x; sz += list[i].z; }
+        return { x: sx / list.length, z: sz / list.length };
+      }
+      this.instancedBounds = {
+        grass: avg(grassPos), flowers: avg(flowerPos), rocks: avg(rockPos),
+      };
+    },
+    _updateInstancedLOD: function (px, pz) {
+      if (!this.instancedProps || !this.instancedBounds) return;
+      var self = this;
+      function vis(mesh, c) {
+        if (!mesh) return;
+        var dx = px - c.x, dz = pz - c.z;
+        mesh.visible = (dx * dx + dz * dz) < 900 * 900;
+      }
+      vis(this.instancedProps.grass, this.instancedBounds.grass);
+      vis(this.instancedProps.flowers, this.instancedBounds.flowers);
+      vis(this.instancedProps.rocks, this.instancedBounds.rocks);
     },
     // ---------------------------------------------------------------- tiles
     _buildTile: function (tx, tz) {

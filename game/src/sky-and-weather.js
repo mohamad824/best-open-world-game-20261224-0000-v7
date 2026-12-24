@@ -37,33 +37,105 @@ var HD = window.HD || (window.HD = {});
       this._buildClouds();
       this._buildBirds();
       this._setFog(this.timeOfDay, this.weather);
-      this._buildSkyGradient();
+      scene.add(camera);
+      this._buildSkyDome();
+      this._buildParticles();
     },
-    _buildSkyGradient: function () {
+    _skyPalette: function (t) {
+      var top, bot;
+      if (t > 0.68 && t < 0.83) {
+        top = new THREE.Color(0x2b4a7a);
+        bot = new THREE.Color(0xff9a3c);
+      } else if (t >= 0.83 || t < 0.22) {
+        top = new THREE.Color(0x0b0e1a);
+        bot = new THREE.Color(0x05070d);
+      } else if (t < 0.4) {
+        var d = (t - 0.22) / 0.18;
+        top = new THREE.Color(0x2a1a3a).lerp(new THREE.Color(0x3a7bd5), d);
+        bot = new THREE.Color(0x1a1022).lerp(new THREE.Color(0xcfe8ff), d);
+      } else {
+        top = new THREE.Color(0x3a7bd5);
+        bot = new THREE.Color(0xcfe8ff);
+        if (this.weather === 'sandstorm') {
+          top = top.clone().lerp(new THREE.Color(0xe0b050), 0.5);
+          bot = bot.clone().lerp(new THREE.Color(0xe0b050), 0.5);
+        } else if (HD.terrain) {
+          var b = HD.terrain._biome(HD.hero ? HD.hero.position.x : 0, HD.hero ? HD.hero.position.z : 0);
+          if (b === 2) {
+            top = top.clone().lerp(new THREE.Color(0xffffff), 0.25);
+            bot = bot.clone().lerp(new THREE.Color(0xffffff), 0.25);
+          }
+        }
+      }
+      return { top: top, bottom: bot };
+    },
+    _buildSkyDome: function () {
+      var scene = this.scene;
+      var geo = new THREE.SphereGeometry(400, 20, 16);
+      var pal = this._skyPalette(this.timeOfDay);
+      this.skyUniforms = {
+        topColor: { value: pal.top },
+        bottomColor: { value: pal.bottom },
+      };
+      var mat = null;
+      try {
+        mat = new THREE.ShaderMaterial({
+          uniforms: this.skyUniforms,
+          vertexShader: [
+            'varying float vH;',
+            'void main(){',
+            '  vH = normalize(position).y;',
+            '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+            '}',
+          ].join('\n'),
+          fragmentShader: [
+            'uniform vec3 topColor;',
+            'uniform vec3 bottomColor;',
+            'varying float vH;',
+            'void main(){',
+            '  float t = clamp(vH, 0.0, 1.0);',
+            '  vec3 col = mix(bottomColor, topColor, pow(t, 0.65));',
+            '  gl_FragColor = vec4(col, 1.0);',
+            '}',
+          ].join('\n'),
+          side: THREE.BackSide,
+          depthTest: true,
+          depthWrite: false,
+          fog: false,
+          renderOrder: -1,
+        });
+      } catch (e) {
+        mat = null;
+      }
+      this.skyDome = null;
+      if (mat) {
+        this.skyDome = new THREE.Mesh(geo, mat);
+        this.skyDome.frustumCulled = false;
+        this.camera.add(this.skyDome);
+      } else {
+        this._skyFallback(pal.top, pal.bottom);
+      }
+    },
+    _skyFallback: function (top, bot) {
       var canvas = document.createElement('canvas');
       canvas.width = 256; canvas.height = 256;
       var ctx = canvas.getContext('2d');
       var grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0, '#1a1a2e');
-      grad.addColorStop(0.45, '#2a2a4a');
-      grad.addColorStop(1, '#5a3a4a');
+      grad.addColorStop(0, top.getStyle ? top.getStyle() : '#' + top.getHexString());
+      grad.addColorStop(1, bot.getStyle ? bot.getStyle() : '#' + bot.getHexString());
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      this.skyTex = new THREE.CanvasTexture(canvas);
-      this.skyTex.needsUpdate = true;
-      this.scene.background = this.skyTex;
+      var tex = new THREE.CanvasTexture(canvas);
+      this.scene.background = tex;
+      this.skyUniforms = null;
     },
     _updateSkyGradient: function (top, mid, bot) {
-      if (!this.skyTex) return;
-      var canvas = this.skyTex.image;
-      var ctx = canvas.getContext('2d');
-      var grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0, top);
-      grad.addColorStop(0.45, mid);
-      grad.addColorStop(1, bot);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      this.skyTex.needsUpdate = true;
+      var u = this.skyUniforms;
+      if (u) {
+        u.topColor.value.set(top);
+        u.bottomColor.value.set(bot);
+      }
+      if (this.scene.fog) this.scene.fog.color.set(bot);
     },
     _buildLights: function () {
       var scene = this.scene;
@@ -72,8 +144,8 @@ var HD = window.HD || (window.HD = {});
       this.light = new THREE.DirectionalLight(0xffffff, 0.9);
       this.light.position.set(100, 150, 60);
       this.light.castShadow = true;
-      this.light.shadow.mapSize.width = 1024;
-      this.light.shadow.mapSize.height = 1024;
+       this.light.shadow.mapSize.width = 2048;
+       this.light.shadow.mapSize.height = 2048;
       this.light.shadow.camera.near = 0.5;
       this.light.shadow.camera.far = 500;
       this.light.shadow.camera.left = -160;
@@ -142,6 +214,42 @@ var HD = window.HD || (window.HD = {});
       this.birdGroup = group;
       this.scene.add(group);
     },
+    _makeParticlePoints: function (count, gen, color, size) {
+      var positions = new Float32Array(count * 3);
+      for (var i = 0; i < count; i++) {
+        var p = gen(i);
+        positions[i * 3] = p.x;
+        positions[i * 3 + 1] = p.y;
+        positions[i * 3 + 2] = p.z;
+      }
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      var mat = new THREE.PointsMaterial({
+        color: color,
+        size: size,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      var pts = new THREE.Points(geo, mat);
+      pts.userData.base = Array.prototype.slice.call(positions, 0, positions.length);
+      this.scene.add(pts);
+      return pts;
+    },
+    _buildParticles: function () {
+      var r = HD.noise.makePRNG((HD.DEFAULT_SEED || 7) + 11);
+      function spawnAround() {
+        var a = r() * Math.PI * 2;
+        var rad = Math.sqrt(r()) * 900;
+        return { x: Math.cos(a) * rad, y: 1 + r() * 7, z: Math.sin(a) * rad };
+      }
+      // dust: drifting haze in a low band near the ground
+      this.dust = this._makeParticlePoints(150, function () { return spawnAround(); }, 0xcfc8b0, 0.16);
+      // fireflies: glowing motes that wander
+      this.fireflies = this._makeParticlePoints(90, function () { return spawnAround(); }, 0xffe14d, 0.4);
+      // leaves: drift downward in the forest band
+      this.leaves = this._makeParticlePoints(120, function () { return spawnAround(); }, 0x9ccc65, 0.2);
+    },
     // ---------------------------------------------------------------- cycle
     setTime: function (t) { this.timeOfDay = t % 1; },
     update: function (dt) {
@@ -197,12 +305,8 @@ var HD = window.HD || (window.HD = {});
       if (this.weather === 'sandstorm') sky = sky.clone().lerp(new THREE.Color(0xe0b050), 0.6);
 
       var hz = sky.clone().lerp(new THREE.Color(0xffd54f), 0.45);
-      var top = sky.clone().multiplyScalar(0.7);
-      this._updateSkyGradient(
-        '#' + top.getHexString(),
-        '#' + sky.getHexString(),
-        '#' + hz.getHexString()
-      );
+      var pal = this._skyPalette(t);
+      this._updateSkyGradient(pal.top, sky, pal.bottom);
       this.scene.fog.color.copy(fogColor);
       this.hemi.color.copy(sky);
       this.hemi.groundColor.copy(ground);
@@ -277,8 +381,40 @@ var HD = window.HD || (window.HD = {});
         if (Math.abs(b.position.z) > 1400) b.userData.vz *= -1;
       }.bind(this));
     },
-    _updateLife: function () {
-      // fireflies at dusk/night, leaves in forest, dust in desert - lightweight markers only
+    _updateLife: function (dt) {
+      var t = this.timeOfDay;
+      if (this.dust) {
+        var dArr = this.dust.geometry.attributes.position.array;
+        for (var i = 0; i < dArr.length; i += 3) {
+          dArr[i] += Math.sin(t * 0.4 + i) * dt * 2;
+          dArr[i + 1] = Math.max(0.4, Math.min(7, this.dust.userData.base[i + 1]));
+          dArr[i + 2] += Math.cos(t * 0.3 + i) * dt * 2;
+        }
+        if (this.dust.geometry.attributes.position) this.dust.geometry.attributes.position.needsUpdate = true;
+      }
+      if (this.fireflies) {
+        var fArr = this.fireflies.geometry.attributes.position.array;
+        var fBase = this.fireflies.userData.base;
+        for (var j = 0; j < fArr.length; j += 3) {
+          fArr[j] = fBase[j] + Math.sin(t * 0.8 + j) * dt * 3;
+          fArr[j + 1] = Math.max(0.3, Math.min(6, fBase[j + 1] + Math.sin(t * 0.5 + j) * 0.5));
+          fArr[j + 2] = fBase[j + 2] + Math.cos(t * 0.6 + j) * dt * 3;
+        }
+        if (this.fireflies.geometry.attributes.position) this.fireflies.geometry.attributes.position.needsUpdate = true;
+        var night = t > 0.83 || t < 0.22;
+        this.fireflies.visible = night && this.weather !== 'thunderstorm';
+        this.fireflies.material.opacity = 0.35 + 0.5 * Math.abs(Math.sin(t * 4));
+      }
+      if (this.leaves) {
+        var lArr = this.leaves.geometry.attributes.position.array;
+        for (var k = 0; k < lArr.length; k += 3) {
+          lArr[k + 1] -= dt * 0.5;
+          if (lArr[k + 1] < 0.3) lArr[k + 1] += 0.4;
+          lArr[k] += Math.sin(t * 0.7 + k) * dt * 1.5;
+          lArr[k + 2] += Math.cos(t * 0.4 + k) * dt * 1.5;
+        }
+        if (this.leaves.geometry.attributes.position) this.leaves.geometry.attributes.position.needsUpdate = true;
+      }
     },
   };
 })();

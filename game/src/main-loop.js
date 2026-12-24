@@ -54,6 +54,10 @@ var shotCam = null; // {pos, look} explicit shot camera override
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    try { renderer.physicallyCorrectLights = true; } catch (e) {}
     container.appendChild(renderer.domElement);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.4));
@@ -209,11 +213,11 @@ var shotCam = null; // {pos, look} explicit shot camera override
     if (mode === 'cover') {
       var lx = -650, lz = -400;
       var lh = _groundAt(lx, lz);
-      var cx = lx + 75, cz = lz;
+      var cx = -575, cz = -400;
       var ch = _groundAt(cx, cz);
       HD.hero.position.set(cx, ch + 1.70, cz);
       HD.hero.facing.set(-1, 0, 0).normalize();
-      HD.hero.object.rotation.y = 0;
+      HD.hero.object.rotation.y = -Math.PI/2 - 0.4;
       if (HD.hero.rig) { HD.hero.rig.shoulderL.rotation.x = -0.9; HD.hero.rig.shoulderR.rotation.x = 0.7; HD.hero.rig.hipL.rotation.x = 0.6; HD.hero.rig.hipR.rotation.x = -0.5; }
       HD.sky.timeOfDay = 0.78;
       HD.sky.weather = 'clear';
@@ -221,47 +225,56 @@ var shotCam = null; // {pos, look} explicit shot camera override
       HD.story.chapter = 3;
       yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
       pitch = -0.25;
-      camDist = 11.5;
-      shotCam = {
-        pos: new THREE.Vector3(cx - HD.hero.facing.x * camDist, ch + 0.95 + 4.5, cz - HD.hero.facing.z * camDist),
-        look: new THREE.Vector3(lx, ch + 0.95 + 1.8, lz)
+      camDist = 15;
+      var fxc = HD.hero.facing.x, fzc = HD.hero.facing.z;
+      var camX = cx + fxc * 15, camZ = cz + fzc * 15;
+      var camH = _groundAt(camX, camZ);
+       shotCam = {
+        pos: new THREE.Vector3(camX, camH + 3.5, camZ),
+        look: new THREE.Vector3(cx, ch + 1.8, cz)
       };
-      if (HD.horse.object) HD.horse.object.position.set(cx - 3.4, ch + 0.95, cz - 1.2);
+      if (HD.horse.object) {
+        HD.horse.object.position.set(-560, ch + 0.95, -390);
+        HD.horse.object.rotation.y = Math.PI / 2;
+      }
       beacon = HD.LANDMARKS.find(function (l) { return l.name === 'Windmill of Bells'; });
       HD.shotObjective = { x: lx, z: lz };
     } else if (mode === 'boss') {
        var cx = 1235, cz = -950;
        var ch = _groundAt(cx, cz);
-       HD.hero.position.set(cx - 6, ch + 0.95, cz + 6);
+       HD.hero.position.set(1240, ch + 0.95, -954);
        HD.sky.timeOfDay = 0.58;
        HD.sky.weather = 'clear';
        HD.story.chapter = 8;
        HD.hero.facing.set(1, 0, 0).normalize();
-       HD.hero.object.rotation.y = Math.PI * 0.8;
-       // attack pose
+       HD.hero.object.rotation.y = Math.PI / 2;
        if (HD.hero.rig) {
-         HD.hero.rig.shoulderL.rotation.x = -2.2;
-         HD.hero.rig.shoulderR.rotation.x = -2.2;
          HD.hero.rig.shoulderL.rotation.z = -0.4;
-         HD.hero.rig.shoulderR.rotation.z = 0.4;
-         HD.hero.rig.elbowR.rotation.x = -0.6;
-         HD.hero.rig.hipL.rotation.x = 0.4;
-         HD.hero.rig.hipR.rotation.x = -0.4;
+         HD.hero.rig.elbowL.rotation.x = 0.4;
+         HD.hero.rig.shoulderR.rotation.z = 1.4;
+         HD.hero.rig.elbowR.rotation.x = 1.2;
+         HD.hero.rig.handR.rotation.y = 0.2;
        }
        yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
        pitch = -0.12;
-       camDist = 7;
+       camDist = 55;
+       var gx = 1255, gz = -950;
+       var hdx = HD.hero.position.x - gx, hdz = HD.hero.position.z - gz;
+       var hlen = Math.sqrt(hdx * hdx + hdz * hdz) || 1;
+       var gpx = gx + (hdx / hlen) * 45, gpz = gz + (hdz / hlen) * 45;
+       var gph = _groundAt(gpx, gpz);
+       var ggh = _groundAt(gx, gz);
        shotCam = {
-         pos: new THREE.Vector3(cx - 30, ch + 9, cz - 8),
-         look: new THREE.Vector3(1246, ch + 1.5, -950)
-       };
+          pos: new THREE.Vector3(gpx, gph + 10, gpz),
+          look: new THREE.Vector3(gx, ggh + 7, gz)
+        };
       var ember = HD.creatures.bosses.find(function (b) { return b.bossKind === 'ember'; });
       if (ember) {
         var bx = 1255, bz = -950;
         var bh = _groundAt(bx, bz);
         ember.x = bx; ember.z = bz;
         ember.mesh.position.set(bx, bh, bz);
-         ember.mesh.scale.set(0.85, 0.85, 0.85);
+         ember.mesh.scale.set(1.25, 1.25, 1.25);
         ember.mesh.rotation.y = Math.atan2(HD.hero.position.x - bx, HD.hero.position.z - bz) + Math.PI;
         // telegraph pose
         var rig = ember.mesh.rig;
@@ -419,10 +432,10 @@ var shotCam = null; // {pos, look} explicit shot camera override
       yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
       pitch = -0.25;
       camDist = 11.5;
-      shotCam = {
-        pos: new THREE.Vector3(cx - HD.hero.facing.x * camDist, ch + 0.95 + 4.5, cz - HD.hero.facing.z * camDist),
-        look: new THREE.Vector3(lx, ch + 0.95 + 1.8, lz)
-      };
+       shotCam = {
+         pos: new THREE.Vector3(cx + HD.hero.facing.x * camDist, ch + 0.95 + 4.5, cz - HD.hero.facing.z * camDist),
+         look: new THREE.Vector3(cx, ch + 0.95 + 1.8, cz)
+       };
       if (HD.horse.object) HD.horse.object.position.set(cx - 3.4, ch + 0.95, cz - 1.2);
     if (shotMode === 'mobile') {
       if (window._showJoystick) window._showJoystick();

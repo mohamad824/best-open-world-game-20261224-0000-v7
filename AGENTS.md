@@ -2,17 +2,17 @@
 
 ## Project
 
-best-open-world-game-20261224-0000-v5. Open-world action RPG "Horizon Drift — The Eight Bells of Aurel".
+best-open-world-game-20261224-0000-v6. Open-world action RPG "Horizon Drift — The Eight Bells of Aurel".
 
 ## Structure
 
 - `game/index.html` loads 13 classic scripts in order into global `window.HD`.
 - `game/src/*.js` — game modules (13 source files).
-- `vendor/three.min.js` — Three.js r125.
-- `screenshots/` — four JPEGs 1280x720, each <= 262144 bytes, quality 82, visibly different.
+- `vendor/three.min.js` — Three.js r125 with ACES tone mapping and sRGB encoding.
+- `screenshots/` — seven JPEGs 1280x720, each <= 262144 bytes, quality 82, visibly different. Covers: cover, boss, map, inventory, forest, snow, mobile.
 - `main.ts` — dossier generator (double-run byte-identical, outputs to /output).
 - `serve.ts` — dev server (serves game/ on port 8080).
-- `shots.json` — screenshot manifest (4 scenes: cover, boss, map, inventory).
+- `shots.json` — screenshot manifest (7 scenes: cover, boss, map, inventory, forest, snow, mobile).
 - `README.md` — project readme with badges, run controls, systems list.
 - `AGENTS.md` — this file, architecture and workflow guide.
 
@@ -24,11 +24,11 @@ No probe files, no caches, no temporary assets in the entry root.
 
 ## Architecture (honest)
 
-The project uses a single global `window.HD` namespace to share state between all modules. Data-driven design via `world-data.js` (biomes, settlements, landmarks, rivers, roads). Seeded procedural terrain generated from a deterministic noise layer. Entity-component style for heroes, mounts, creatures, and bosses. Renderer is Three.js with WebGL, shadow mapping, and vertex-coloured low-poly terrain. HUD is DOM-overlaid HTML/CSS menus, panels, and canvases (minimap, compass, inventory grid). Input is keyboard + gamepad supported. Audio is Web Audio API synth with state-based crossfade (calm/combat/boss). Save/load uses localStorage autosave with version migration. Shot mode renders fixed camera positions per scene (cover, boss, map, inventory) for screenshot capture.
+The project uses a single global `window.HD` namespace to share state between all modules. Data-driven design via `world-data.js` (biomes, settlements, landmarks, rivers, roads). Seeded procedural terrain generated from a deterministic noise layer. Entity-component style for heroes, mounts, creatures, and bosses. Renderer is Three.js r125 with WebGL, shadow mapping, ACES filmic tone mapping, and sRGB output encoding. HUD is DOM-overlaid HTML/CSS menus, panels, and canvases (minimap, compass, inventory grid). Input is keyboard + gamepad supported. Audio is Web Audio API synth with state-based crossfade (calm/combat/boss). Save/load uses localStorage autosave with version migration. Shot mode renders fixed camera positions per scene (cover/boss/map/inventory/forest/snow/mobile) for screenshot capture.
 
 ### Implemented systems
 
-- **Terrain**: Seeded heightfield world with streamed square tiles, biome-coloured vertex data, rivers, roads, golden route, caves, settlements, and nature props (trees, rocks, flowers).
+- **Terrain**: Seeded heightfield world with streamed square tiles, biome-coloured vertex data, rivers, roads, golden route, caves, settlements, and nature props (trees, rocks, flowers) with instancing.
 - **Hero & mounts**: Low-poly hero with physics (movement, jump, glide, swim, climb, dodge), horse model, boat, cart. Mount/dismount switching. Stamina/speed system with road bonuses.
 - **Creatures & bosses**: Deer, bandits (patrol/suspicious/chase/attack/flee state machine), three boss types. Ember Golem rebuilt with stone torso, huge arms with fists, legs, horned head, glowing orange eyes and cracks (9+ units tall). Frost and Gloom bosses use simplified box models.
 - **Combat**: Melee combo with parry timing, bow aim, dodge-roll with i-frames, block-stamina tradeoff, damage numbers, hit sparks, lock-on targeting.
@@ -36,7 +36,7 @@ The project uses a single global `window.HD` namespace to share state between al
 - **Story**: Eight chapters with bell objectives, chapter tasks, villager NPCs at settlements, random events, trade prices.
 - **Inventory**: Equipment grid with rarity colours (common/rare/epic/legendary), equippable items with stats, crafting system, skill tree (4 paths: Warrior/Hunter/Explorer/Crafter), coin/wight tracking.
 - **Save/Load**: LocalStorage autosave (version 1, auto-key `hd_autosave`), three slots, migration fallback.
-- **Shot mode**: Fixed camera per scene (cover/boss/map/inventory) with HUD overlay, beacon placement, prop clearing near hero, UI state tweaks (compass/hidden, title ribbon).
+- **Shot mode**: Fixed camera per scene (cover/boss/map/inventory/forest/snow/mobile) with HUD overlay, beacon placement, prop clearing near hero, UI state tweaks (compass/hidden, title ribbon). Camera parameters updated: cover distance 15, boss distance 45.
 - **Audio synth**: Calm/boss/combat audio state crossfade, start-on-first-interaction.
 - **Dossier generator**: main.ts runs once to copy game/ and screenshots/ into /output, then builds dossier.json via `buildDossier` from vendor/makefun-game.ts. Double-run byte-identical.
 
@@ -53,10 +53,10 @@ The project uses a single global `window.HD` namespace to share state between al
 - No day/night cycle animation (sky time changes instantly).
 - No sound effects beyond the synth music player.
 - Inventory rarity colours only applied to rare/epic/legendary items; common items use default border.
-- Boss HP bar only visible in boss shot mode; absent from cover/map/inventory shots.
+- Boss HP bar only visible in boss shot mode; absent from cover/map/inventory/shots.
 - No gamepad UI navigation beyond keyboard fallback.
 - Map shot hero position slightly adjusted but still not perfectly "river bridge" aligned.
-- Shot prop clearing radius (14 units) differs from brief spec (16 units); props near hero still visible in some shots.
+- Shot prop clearing radius differs from brief spec; props near hero still visible in some shots.
 - Five biomes declared but only five have full terrain propagation; desert has limited foliage.
 - Eight chapters with full dialogue but only chapter task text displayed in HUD.
 - No win/lose screen animation; static UI elements only.
@@ -69,5 +69,6 @@ The project uses a single global `window.HD` namespace to share state between al
 - No audio mute rememberance between sessions (localStorage not used for audio state).
 - Font rendering relies on default system font; no custom bitmap font.
 - Save/load slot UI not connected to actual DOM elements in menu.
-- Shot mode HUD compass hidden only for cover shot; should be hidden for boss/inventory too.
+- Shot mode HUD compass hidden only for cover shot; should be hidden for boss/inventory/too.
 - No cross-play or network features (single-player only by design).
+- Seven shot scenes total (cover, boss, map, inventory, forest, snow, mobile).
