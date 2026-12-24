@@ -2,7 +2,7 @@
 
 ## Project
 
-best-open-world-game-20261224-0000-v3. Open-world action RPG "Horizon Drift — The Eight Bells of Aurel".
+best-open-world-game-20261224-0000-v4. Open-world action RPG "Horizon Drift — The Eight Bells of Aurel".
 
 ## Structure
 
@@ -58,7 +58,7 @@ The project uses a single global `window.HD` namespace to share state between al
 - No gamepad UI navigation beyond keyboard fallback.
 - Map shot hero position slightly adjusted but still not perfectly "river bridge" aligned.
 - Shot prop clearing radius (14 units) differs from brief spec (16 units); props near hero still visible in some shots.
-- Six biomes declared but only five have full terrain propagation; desert has limited foliage.
+- Five biomes declared but only five have full terrain propagation; desert has limited foliage.
 - Three bosses implemented but only Ember Golem has the full rebuilt model; others use simplified primitives.
 - Eight chapters with full dialogue but only chapter task text displayed in HUD.
 - No win/lose screen animation; static UI elements only.

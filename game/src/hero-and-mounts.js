@@ -245,7 +245,16 @@ var HD = window.HD || (window.HD = {});
       return h;
     },
     _groundHeightHD: function () { return 0; },
-    _climbProbe: function (terrain) { return false; },
+    _climbProbe: function (terrain) {
+      if (!terrain || !terrain.getHeight) return false;
+      var here = terrain.getHeight(this.position.x, this.position.z);
+      var fx = this.facing.x, fz = this.facing.z;
+      var len = Math.sqrt(fx * fx + fz * fz) || 1;
+      var ax = this.position.x + (fx / len) * 3;
+      var az = this.position.z + (fz / len) * 3;
+      var ahead = terrain.getHeight(ax, az);
+      return (ahead - here) > 2.2;
+    },
     takeDamage: function (amount) {
       this.health -= amount;
       if (this.health < 0) this.health = 0;

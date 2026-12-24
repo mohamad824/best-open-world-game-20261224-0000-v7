@@ -23,6 +23,7 @@ var HD = window.HD || (window.HD = {});
     tiles: {},
     order: [],
     props: [],
+    clearedZones: [],
     water: null,
     riverLine: null,
     roadLine: null,
@@ -353,9 +354,17 @@ var HD = window.HD || (window.HD = {});
         for (var i = 0; i < count; i++) {
           var rx = this._hash(tx, tz, ti * 100 + i, 0);
           var rz = this._hash(tx, tz, ti * 100 + i, 1);
-          var x = ox + rx * TILE;
-          var z = oz + rz * TILE;
-          var h = this._height(x, z);
+           var x = ox + rx * TILE;
+           var z = oz + rz * TILE;
+           // skip if inside a cleared shot zone
+           var skip = false;
+           for (var cz = 0; cz < this.clearedZones.length; cz++) {
+             var czn = this.clearedZones[cz];
+             var ddx = x - czn.x, ddz = z - czn.z;
+             if (ddx * ddx + ddz * ddz < czn.r * czn.r) { skip = true; break; }
+           }
+           if (skip) continue;
+           var h = this._height(x, z);
           var mesh = this._propMesh(type, h, b);
           if (!mesh) continue;
           mesh.position.set(x, h + (mesh.userData.ph || 1) * 0.5, z);
@@ -427,20 +436,27 @@ var HD = window.HD || (window.HD = {});
       }
       delete this.tiles[key];
     },
-    _clearPropsNear: function (x, z, r) {
-      for (var i = this.props.length - 1; i >= 0; i--) {
-        var m = this.props[i];
-        var dx = m.position.x - x, dz = m.position.z - z;
-        if (dx * dx + dz * dz < r * r) {
-          this.scene.remove(m);
-          if (m.geometry) m.geometry.dispose();
-          if (m.material) m.material.dispose();
-          this.props.splice(i, 1);
-          // also remove from tiles
-          for (var k = 0; k < this.tiles.length; k++) {}
-        }
-      }
-    },
+     _clearPropsNear: function (x, z, r) {
+       // record cleared zone so future tile generation skips props here
+       this.clearedZones.push({ x: x, z: z, r: r });
+       for (var i = this.props.length - 1; i >= 0; i--) {
+         var m = this.props[i];
+         var dx = m.position.x - x, dz = m.position.z - z;
+         if (dx * dx + dz * dz < r * r) {
+           this.scene.remove(m);
+           if (m.geometry) m.geometry.dispose();
+           if (m.material) m.material.dispose();
+           this.props.splice(i, 1);
+           // also remove from tile.props
+           for (var tk in this.tiles) {
+             var tile = this.tiles[tk];
+             if (!tile || !tile.props) continue;
+             var idx = tile.props.indexOf(m);
+             if (idx >= 0) tile.props.splice(idx, 1);
+           }
+         }
+       }
+     },
     _updatePropsLOD: function (px, pz) {
       for (var i = 0; i < this.props.length; i++) {
         var m = this.props[i];

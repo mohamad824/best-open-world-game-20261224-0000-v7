@@ -18,6 +18,7 @@ var HD = window.HD || (window.HD = {});
       this.container = container;
       this.camera = camera;
       this.renderer = renderer;
+      HD.discovered = HD.discovered || new Set();
       this._buildDOM();
     },
     _buildDOM: function () {
@@ -56,7 +57,7 @@ var HD = window.HD || (window.HD = {});
         '.eq-slot { margin: 6px 0; font-size: 13px; }',
         '#boss-bar { top: 14px; left: 50%; transform: translateX(-50%); width: 460px; height: 16px; background: rgba(0,0,0,0.5); border-radius: 8px; border: 2px solid #bf360c; overflow: hidden; pointer-events: none; display: none; }',
         '#boss-bar-fill { height: 100%; width: 100%; background: #bf360c; }',
-        '#boss-bar-name { position: absolute; left: 8px; top: 0; font-size: 11px; color: #fff; font-weight: bold; }',
+        '#boss-shot-name { position: absolute; left: 8px; top: 0; font-size: 11px; color: #fff; font-weight: bold; }',
         '#phase-banner { top: 70px; left: 50%; transform: translateX(-50%); font-size: 20px; font-weight: bold; color: #ffd54f; text-shadow: 0 2px 4px #000; pointer-events: none; display: none; }',
         '#win-screen, #lose-screen { position: absolute; inset: 0; background: rgba(10,10,20,0.85); display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: auto; color: #fff; text-align: center; }',
         '#win-screen h1, #lose-screen h1 { color: #ffd54f; font-size: 42px; margin: 0 0 12px; }',
@@ -75,7 +76,7 @@ var HD = window.HD || (window.HD = {});
         '</div>',
         '<div id="clock" class="hud-panel">06:00 \u2022 Clear</div>',
         '<div id="toast" class="hud-panel"></div>',
-        '<div id="boss-bar"><span id="boss-bar-name"></span><div id="boss-bar-fill"></div></div>',
+        '<div id="boss-bar"><span id="boss-shot-name"></span><div id="boss-bar-fill"></div></div>',
         '<div id="phase-banner"></div>',
       ].join('');
       c.appendChild(ui);
@@ -101,8 +102,8 @@ var HD = window.HD || (window.HD = {});
         '<div id="menu-skills" class="menu"><h2>Skill Tree</h2><div id="skills-list"></div></div>',
         '<div id="menu-journal" class="menu"><h2>Journal</h2><div id="journal-list"></div></div>',
         '<div id="menu-settings" class="menu"><h2>Settings</h2>',
-        '<div style="margin:8px 0"><label>Graphics</label><select id="gfx-q"><option>Auto</option><option>High</option><option>Medium</option><option>Low</option></select></div>',
-        '<div style="margin:8px 0"><label>Audio</label><input type="range" id="aud-vol" min="0" max="1" step="0.1" value="1"></div>',
+        '<div style="margin:8px 0"><label>Graphics</label><button onclick="HD.hud.setQuality(\'low\')">Low</button><button onclick="HD.hud.setQuality(\'med\')">Med</button><button onclick="HD.hud.setQuality(\'high\')">High</button></div>',
+        '<div style="margin:8px 0"><label>Audio</label><input type="range" id="aud-vol" min="0" max="1" step="0.1" value="1" oninput="HD.hud.setVolume(this.value)"><button id="aud-mute" onclick="HD.hud.toggleMute()">Mute</button></div>',
         '<label style="margin-right:12px"><input type="checkbox" id="acc-survival"> Survival</label> <label style="margin-right:12px"><input type="checkbox" id="acc-shake"> Screen shake</label> <label><input type="checkbox" id="acc-sub"> Subtitles</label>',
         '<button onclick="HD.hud.closeMenu()">Done</button>',
         '</div>',
@@ -143,7 +144,7 @@ var HD = window.HD || (window.HD = {});
       }
       var toast = document.getElementById('toast');
       if (toast) toast.textContent = '';
-      var bb = document.getElementById('boss-bar'), bf = document.getElementById('boss-bar-fill'), bn = document.getElementById('boss-bar-name');
+      var bb = document.getElementById('boss-bar'), bf = document.getElementById('boss-bar-fill'), bn = document.getElementById('boss-shot-name');
       var boss = HD.creatures && HD.creatures.bosses && HD.creatures.bosses.find(function (b) { return b.alive; });
       if (HD.shotBossHPBar && HD.shotBossHPBar.bg) {
         HD.shotBossHPBar.bg.style.display = (HD.shotMode === 'boss') ? 'block' : 'none';
@@ -155,6 +156,7 @@ var HD = window.HD || (window.HD = {});
         if (HD.shotMode === 'boss' && boss) { bb.style.display = 'block'; bf.style.width = (boss.health / boss.maxHp * 100) + '%'; if (bn) bn.textContent = (boss.bossKind === 'ember' ? 'Ember Golem' : 'Boss') + ' ' + Math.round((1 - boss.health / boss.maxHp) * 100) + '% HP'; }
         else { bb.style.display = 'none'; if (bn) bn.textContent = ''; }
       }
+      if (hero) this._revealAround(hero);
       this._drawMinimap(hero, terrain);
       this._drawCompass(hero, story, terrain);
     },
@@ -173,12 +175,15 @@ var HD = window.HD || (window.HD = {});
         for (var px = 0; px < w; px += 6) {
           var wx = hx + (px - w / 2) / scale;
           var wz = hz + (py - h / 2) / scale;
+          var key = Math.round(wx / 16) + ',' + Math.round(wz / 16);
+          var discovered = HD.discovered && HD.discovered.has(key);
           var b = terrain._biome(wx, wz);
           var c = new (window.THREE).Color(B[b].color);
           var hh = terrain._height(wx, wz);
           var bright = hh < terrain.seaLevel + 1 ? 0.7 : 1;
           ctx.fillStyle = 'rgb(' + Math.round(c.r * 220 * bright) + ',' + Math.round(c.g * 220 * bright) + ',' + Math.round(c.b * 220 * bright) + ')';
           ctx.fillRect(px, py, 6, 6);
+          if (!discovered) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(px, py, 6, 6); }
         }
       }
       // water
@@ -223,6 +228,17 @@ var HD = window.HD || (window.HD = {});
       ctx.fillStyle = '#ffd54f';
       ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(-5, 7); ctx.lineTo(5, 7); ctx.closePath(); ctx.fill();
       ctx.restore();
+    },
+    // reveal minimap cells around hero each update
+    _revealAround: function (hero) {
+      if (!HD.discovered) HD.discovered = new Set();
+      var hx = hero.position.x, hz = hero.position.z;
+      var r = 48, step = 16;
+      for (var z = -r; z <= r; z += step) {
+        for (var x = -r; x <= r; x += step) {
+          HD.discovered.add(Math.round((hx + x) / 16) + ',' + Math.round((hz + z) / 16));
+        }
+      }
     },
     // ---------------------------------------------------------------- compass
     _drawCompass: function (hero, story, terrain) {
@@ -390,6 +406,14 @@ var HD = window.HD || (window.HD = {});
       }
     },
     showToast: function (text) { var el = document.getElementById('toast'); if (el) el.textContent = text; },
+    setQuality: function (level) {
+      var pr = { low: 0.5, med: 1, high: 2 }[level] || 1;
+      if (this.renderer) this.renderer.setPixelRatio(pr);
+      if (typeof window.HD.setQuality === 'function') window.HD.setQuality(level);
+      else HD.quality = level;
+    },
+    setVolume: function (v) { if (HD.audio && HD.audio.masterGain) HD.audio.masterGain.gain.value = parseFloat(v); },
+    toggleMute: function () { var m = !!(HD.audio && HD.audio.muted); if (HD.audio) HD.audio.mute(!m); var el = document.getElementById('aud-mute'); if (el) el.textContent = m ? 'Unmute' : 'Mute'; },
     togglePhoto: function () { this.photoMode = !this.photoMode; var ui = document.getElementById('hd-ui'); if (ui) ui.style.display = this.photoMode ? 'none' : ''; return this.photoMode; },
   };
 

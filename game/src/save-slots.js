@@ -50,7 +50,15 @@ var HD = window.HD || (window.HD = {});
     _migrate: function (payload) {
       if (!payload || payload.v === undefined) return null;
       if (payload.v < this.version) {
-        // migration fallback: keep state as-is
+        if (payload.v === 0) {
+          var s = payload.state || {};
+          payload.state = {
+            chapter: s.chapter !== undefined ? s.chapter : 1,
+            coins: s.coins !== undefined ? s.coins : 0,
+            discovered: Array.isArray(s.discovered) ? s.discovered : [],
+          };
+          payload.v = this.version;
+        }
       }
       return payload.state;
     },

@@ -35,9 +35,35 @@ var HD = window.HD || (window.HD = {});
       this.items.push(item);
       this._recalcWeight();
     },
+toggleFavorite: function (id) {
+      for (var i = 0; i < this.items.length; i++) {
+        if (this.items[i].id === id) {
+          this.items[i].favorite = !this.items[i].favorite;
+          return this.items[i].favorite;
+        }
+      }
+      return false;
+    },
+    cook: function () {
+      var fishIdx = -1, herbIdx = -1;
+      for (var i = 0; i < this.items.length; i++) {
+        if (fishIdx < 0 && this.items[i].id === 'fish' && !this.items[i].equip) fishIdx = i;
+        if (herbIdx < 0 && (this.items[i].id === 'herb' || this.items[i].id === 'herb2') && !this.items[i].equip) herbIdx = i;
+      }
+      if (fishIdx < 0 || herbIdx < 0) return false;
+      var a = Math.max(fishIdx, herbIdx), b = Math.min(fishIdx, herbIdx);
+      this.items.splice(a, 1);
+      this.items.splice(b, 1);
+      this.items.push({ id: 'meal', name: 'Hearty Meal', category: 'consume', weight: 0.5, rarity: 'common' });
+      this._recalcWeight();
+      return true;
+    },
     consume: function (id) {
       for (var i = 0; i < this.items.length; i++) {
         if (this.items[i].id === id && !this.items[i].equip) {
+          if (id === 'meal' && HD.hero) {
+            HD.hero.hunger = Math.min((HD.hero.maxHunger || 100), (HD.hero.hunger || 0) + 40);
+          }
           this.items.splice(i, 1);
           this._recalcWeight();
           return true;

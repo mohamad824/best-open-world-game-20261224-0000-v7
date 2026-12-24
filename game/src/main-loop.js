@@ -23,6 +23,9 @@ var shotCam = null; // {pos, look} explicit shot camera override
   var heroStart = new THREE.Vector3(-650, 6, -400);
   var lastHeroPos = new THREE.Vector3();
   var lastMountedPos = new THREE.Vector3();
+  var ftIndex = 0;
+  var tutorial = { t: 0, shown: {} };
+  var fpsEMA = 60;
 
   function params() {
     var q = {};
@@ -196,6 +199,8 @@ var shotCam = null; // {pos, look} explicit shot camera override
         ember.x = bx; ember.z = bz;
         ember.mesh.position.set(bx, bh, bz);
         ember.mesh.scale.set(1.3, 1.3, 1.3);  // 9+ units tall with cracks readable
+        ember.mesh.rotation.y = Math.atan2(HD.hero.position.x - bx, HD.hero.position.z - bz);
+        // clear scenery right of the golem and left of the hero so the boss read is unoccluded
         // sand arena pillars and cacti
         for (var pi = 0; pi < 6; pi++) {
           var ang = (pi / 6) * Math.PI * 2;
@@ -224,7 +229,7 @@ var shotCam = null; // {pos, look} explicit shot camera override
       var bh = _groundAt(1255, -950);
       var hpBarBg = document.createElement('div');
       hpBarBg.style.position = 'absolute';
-      hpBarBg.style.top = '64px';
+      hpBarBg.style.top = '92px';
       hpBarBg.style.left = '50%';
       hpBarBg.style.transform = 'translateX(-50%)';
       hpBarBg.style.width = '420px';
@@ -235,15 +240,18 @@ var shotCam = null; // {pos, look} explicit shot camera override
       hpBarBg.style.overflow = 'hidden';
       hpBarBg.style.zIndex = '5000';
       var hpBarLabel = document.createElement('div');
-      hpBarLabel.id = 'boss-bar-name';
-      hpBarLabel.style.position = 'absolute';
-      hpBarLabel.style.left = '10px';
-      hpBarLabel.style.top = '4px';
-      hpBarLabel.style.fontSize = '15px';
-      hpBarLabel.style.color = '#ffffff';
-      hpBarLabel.style.fontWeight = 'bold';
-      hpBarLabel.style.textShadow = '1px 1px 0 #000, -1px -1px 0 #000';
-      hpBarBg.appendChild(hpBarLabel);
+      hpBarLabel.id = 'boss-shot-name';
+       hpBarLabel.textContent = 'EMBER GOLEM';
+       hpBarLabel.style.position = 'fixed';
+       hpBarLabel.style.left = '50%';
+       hpBarLabel.style.top = '64px';
+       hpBarLabel.style.transform = 'translateX(-50%)';
+       hpBarLabel.style.zIndex = '999';
+       hpBarLabel.style.fontSize = '22px';
+       hpBarLabel.style.fontWeight = 'bold';
+       hpBarLabel.style.color = '#ffffff';
+       hpBarLabel.style.textShadow = '2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000';
+       document.body.appendChild(hpBarLabel);
       var hpBarFill = document.createElement('div');
       hpBarFill.style.width = '100%';
       hpBarFill.style.height = '100%';
@@ -277,6 +285,64 @@ var shotCam = null; // {pos, look} explicit shot camera override
       shotCam = { pos: new THREE.Vector3(cx - 12, ch + 5, cz - 5), look: new THREE.Vector3(cx, ch + 1.5, cz) };
       HD.hud.openMenu('inventory');
       HD.shotObjective = { x: -1300, z: -1200 };
+    } else if (mode === 'forest') {
+      var cx = 600, cz = 700;
+      var ch = _groundAt(cx, cz);
+      HD.hero.position.set(cx, ch + 0.95, cz);
+      HD.sky.timeOfDay = 0.72;
+      HD.sky.weather = 'clear';
+      HD.story.chapter = 2;
+      HD.hero.facing.set(0, 0, 1).normalize();
+      HD.hero.object.lookAt(cx, ch + 1.0, cz + 1);
+      yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
+      pitch = -0.22;
+      camDist = 9;
+      shotCam = { pos: new THREE.Vector3(cx, ch + 6, cz - 11), look: new THREE.Vector3(cx, ch + 1.4, cz) };
+    } else if (mode === 'snow') {
+      var cx = -900, cz = 1100;
+      var ch = _groundAt(cx, cz);
+      HD.hero.position.set(cx, ch + 0.95, cz);
+      HD.sky.timeOfDay = 0.62;
+      HD.sky.weather = 'snow';
+      HD.story.chapter = 5;
+      HD.hero.facing.set(0, 0, 1).normalize();
+      HD.hero.object.lookAt(cx, ch + 1.0, cz + 1);
+      yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
+      pitch = -0.22;
+      camDist = 9;
+      shotCam = { pos: new THREE.Vector3(cx, ch + 6, cz - 11), look: new THREE.Vector3(cx, ch + 1.4, cz) };
+    } else if (mode === 'mobile') {
+      var lx = -650, lz = -400;
+      var lh = _groundAt(lx, lz);
+      var cx = lx + 75, cz = lz;
+      var ch = _groundAt(cx, cz);
+      HD.hero.position.set(cx, ch + 0.95, cz);
+      HD.hero.facing.set(-1, 0, 0).normalize();
+      HD.hero.object.rotation.y = Math.PI;
+      HD.sky.timeOfDay = 0.78;
+      HD.sky.weather = 'clear';
+      HD.inventory.coins = 250;
+      HD.story.chapter = 3;
+      yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
+      pitch = -0.25;
+      camDist = 11.5;
+      shotCam = {
+        pos: new THREE.Vector3(cx - HD.hero.facing.x * camDist, ch + 0.95 + 4.5, cz - HD.hero.facing.z * camDist),
+        look: new THREE.Vector3(lx, ch + 0.95 + 1.8, lz)
+      };
+      if (HD.horse.object) HD.horse.object.position.set(cx - 3.4, ch + 0.95, cz - 1.2);
+if (shotMode === 'mobile') _showJoystick();
+        if (shotMode === 'mobile') {
+          var tb = document.createElement('div');
+         tb.id = 'touch-buttons';
+         tb.style.cssText = 'position:absolute;bottom:16px;left:0;right:0;height:72px;display:flex;justify-content:space-between;padding:0 18px;pointer-events:auto;z-index:45;';
+         tb.innerHTML = '<button id="tb-move" style="width:120px;height:64px;font-size:15px;font-weight:bold">Move</button><button id="tb-attack" style="width:120px;height:64px;font-size:15px;font-weight:bold">Attack</button>';
+         document.body.appendChild(tb);
+         document.getElementById('tb-move').addEventListener('touchstart', function (e) { e.stopPropagation(); input.up = true; });
+         document.getElementById('tb-move').addEventListener('touchend', function (e) { e.stopPropagation(); input.up = false; });
+         document.getElementById('tb-attack').addEventListener('touchstart', function (e) { e.stopPropagation(); input.attack = true; });
+         document.getElementById('tb-attack').addEventListener('touchend', function (e) { e.stopPropagation(); input.attack = false; });
+       }
     }
     if (beacon) {
       var bh = _groundAt(beacon.pos[0], beacon.pos[2]);
@@ -290,10 +356,18 @@ var shotCam = null; // {pos, look} explicit shot camera override
       HD.terrain._clearPropsNear(hpx, hpz, 14);
       if (shotCam && shotCam.pos) HD.terrain._clearPropsNear(shotCam.pos.x, shotCam.pos.z, 14);
       if (mode === 'cover') {
-        HD.terrain._clearPropsNear(hpx, hpz, 26);
-        if (shotCam && shotCam.pos) HD.terrain._clearPropsNear(shotCam.pos.x, shotCam.pos.z, 26);
-        HD.terrain._clearPropsNear(lx + 60, lz + 120, 26);
-        HD.terrain._clearPropsNear(lx - 60, lz - 120, 26);
+        HD.terrain._clearPropsNear(hpx, hpz, 46);
+        if (shotCam && shotCam.pos) HD.terrain._clearPropsNear(shotCam.pos.x, shotCam.pos.z, 46);
+        var cam = shotCam ? shotCam.pos : null;
+        if (cam) {
+          var dx = hpx - cam.x, dz = hpz - cam.z;
+          var dist = Math.sqrt(dx * dx + dz * dz);
+          var n = Math.floor(dist / 6);
+          for (var si = 0; si <= n; si++) {
+            var t = si / Math.max(1, n);
+            HD.terrain._clearPropsNear(cam.x + dx * t, cam.z + dz * t, 18);
+          }
+        }
       }
     }
     HD.hero.state = 'idle';
@@ -331,8 +405,8 @@ var shotCam = null; // {pos, look} explicit shot camera override
       if (k === 'Escape') { if (val) { state === 'paused' ? (state = 'playing') : (state = 'paused'); } }
       if (k === 'F2' || k === 'KeyP') { if (val) HD.hud.togglePhoto(); }
       if (k === 'F3') { if (val) { debug = !debug; if (debug) _debugOverlay(); } }
-      if (k === 'Digit1') { if (val) HD.combat.mode = 'melee'; }
-      if (k === 'Digit2') { if (val) HD.combat.mode = 'bow'; }
+      if (k === 'KeyT') { if (val) _fastTravel(); }
+      if (/^Digit[1-6]$/.test(k)) { if (val) _teleportToSettlement(parseInt(k.charAt(5), 10) - 1); }
     };
     document.addEventListener('keydown', function (e) { onKey(e, true); });
     document.addEventListener('keyup', function (e) { onKey(e, false); });
@@ -366,6 +440,64 @@ var shotCam = null; // {pos, look} explicit shot camera override
       renderer.setSize(w, h);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();
+    });
+    // touch: left-half virtual joystick sets input dirs, right-half tap sets attack
+    var activeTouches = {};
+    var joyBase = document.createElement('div');
+    joyBase.id = 'joy-base';
+    joyBase.style.cssText = 'position:absolute;bottom:20px;left:20px;width:90px;height:90px;border:2px solid rgba(255,255,255,0.4);border-radius:50%;background:rgba(0,0,0,0.35);pointer-events:none;z-index:40;display:none;';
+    document.body.appendChild(joyBase);
+    function _showJoystick() {
+      if (joyBase.style.display !== 'block') joyBase.style.display = 'block';
+    }
+    window.addEventListener('touchstart', _showJoystick, { passive: true });
+    var joyStick = document.createElement('div');
+    joyStick.id = 'joy-stick';
+    joyStick.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:34px;height:34px;background:#fff;border-radius:50%;pointer-events:none;box-shadow:0 0 8px rgba(0,0,0,0.8);';
+    joyBase.appendChild(joyStick);
+    function _setTouchInput() {
+      input.left = input.right = input.up = input.down = false;
+      var lx = 0, ly = 0, cnt = 0;
+      for (var id in activeTouches) {
+        var t = activeTouches[id];
+        if (t.x < window.innerWidth / 2) { lx += t.x; ly += t.y; cnt++; }
+      }
+      if (cnt > 0) {
+        lx /= cnt; ly /= cnt;
+        var cx = joyBase.offsetLeft + joyBase.offsetWidth / 2, cy = joyBase.offsetTop + joyBase.offsetHeight / 2;
+        var dx = lx - cx, dy = ly - cy;
+        var d = Math.sqrt(dx * dx + dy * dy) || 1;
+        var nx = dx / d, ny = -dy / d;
+        var stick = Math.min(d, 45) / 45;
+        joyStick.style.transform = 'translate(-50%,-50%) translate(' + (nx * stick * 28) + 'px,' + (-ny * stick * 28) + 'px)';
+        if (nx < -0.3) input.left = true;
+        if (nx > 0.3) input.right = true;
+        if (ny < -0.3) input.up = true;
+        if (ny > 0.3) input.down = true;
+      } else {
+        joyStick.style.transform = 'translate(-50%,-50%)';
+      }
+    }
+    container.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
+        if (t.clientX >= window.innerWidth / 2) input.attack = true;
+      }
+      _setTouchInput();
+    }, { passive: false });
+    container.addEventListener('touchmove', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        activeTouches[t.identifier] = { x: t.clientX, y: t.clientY };
+      }
+      _setTouchInput();
+    }, { passive: false });
+    container.addEventListener('touchend', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) delete activeTouches[e.changedTouches[i].identifier];
+      _setTouchInput();
     });
     // gamepad polling handled in loop
   }
@@ -422,12 +554,31 @@ var shotCam = null; // {pos, look} explicit shot camera override
       _drawMinimap();
       return;
     }
+    // gamepad: axes[0/1] dirs, buttons[0] jump [2] attack [1] dodge
+    (function () {
+      var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      var p = pads[0];
+      if (!p) return;
+      input.left = p.axes[0] < -0.2; input.right = p.axes[0] > 0.2;
+      input.up = p.axes[1] < -0.2; input.down = p.axes[1] > 0.2;
+      input.jump = !!(p.buttons[0] && p.buttons[0].pressed);
+      input.attack = !!(p.buttons[2] && p.buttons[2].pressed);
+      input.dodge = !!(p.buttons[1] && p.buttons[1].pressed);
+    })();
     HD.sky.update(dt);
     HD.terrain.update(HD.hero.position.x, HD.hero.position.z);
     HD.hero.update(dt, input, camera, HD.terrain);
     HD.combat.update(dt, input, HD.hero, HD.creatures, camera);
     HD.creatures.update(dt, HD.hero, HD.terrain);
     HD.hud.update(dt, HD.hero, HD.story, HD.terrain, camera);
+    // tutorial toasts once at 2s/8s/16s/26s
+    if (state === 'playing') {
+      tutorial.t += dt;
+      if (!tutorial.shown.move && tutorial.t >= 2) { if (HD.hud) HD.hud.showToast('Move with WASD / left joystick'); tutorial.shown.move = true; }
+      if (!tutorial.shown.sprint && tutorial.t >= 8) { if (HD.hud) HD.hud.showToast('Hold Shift to sprint'); tutorial.shown.sprint = true; }
+      if (!tutorial.shown.interact && tutorial.t >= 16) { if (HD.hud) HD.hud.showToast('Press E to interact / mount'); tutorial.shown.interact = true; }
+      if (!tutorial.shown.map && tutorial.t >= 26) { if (HD.hud) HD.hud.showToast('Press M to open map'); tutorial.shown.map = true; }
+    }
     // audio state crossfade
     if (HD.combat.locked || HD.hero.state === 'attack') HD.audio.state = 'combat';
     else if (HD.creatures.bosses.some(function (b) { return b.alive; })) HD.audio.state = 'boss';
@@ -459,6 +610,46 @@ var shotCam = null; // {pos, look} explicit shot camera override
       if (Math.sqrt(dx * dx + dz * dz) < 6) return m;
     }
     return null;
+  }
+
+  function _fastTravel() {
+    if (!HD.SETTLEMENTS || !HD.SETTLEMENTS.length) return;
+    if (HD.inventory && HD.inventory.coins < 10) {
+      if (HD.hud) HD.hud.showToast('Fast travel costs 10 coins');
+      return;
+    }
+    var h = HD.hero.position;
+    var near = false;
+    var best = null, bestD = 1e9;
+    for (var i = 0; i < HD.SETTLEMENTS.length; i++) {
+      var s = HD.SETTLEMENTS[i];
+      var dx = h.x - s.pos[0], dz = h.z - s.pos[2];
+      var d = Math.sqrt(dx * dx + dz * dz);
+      if (d < bestD) { bestD = d; best = s; }
+      if (d < 120) near = true;
+    }
+    if (near && best) {
+      if (!HD.discovered) HD.discovered = new Set();
+      HD.discovered.add(Math.round(best.pos[0] / 16) + ',' + Math.round(best.pos[2] / 16));
+    }
+    ftIndex = (ftIndex + 1) % HD.SETTLEMENTS.length;
+    var t = HD.SETTLEMENTS[ftIndex];
+    if (HD.inventory) HD.inventory.coins -= 10;
+    HD.hero.position.set(t.pos[0], _groundAt(t.pos[0], t.pos[2]) + 0.95, t.pos[2]);
+    HD.hero.object.position.copy(HD.hero.position);
+    HD.hero.facing.set(0, 0, 1);
+    HD.hero.object.lookAt(HD.hero.position.x, HD.hero.position.y, HD.hero.position.z + 1);
+    if (HD.hud) HD.hud.showToast('Fast traveled to ' + t.name);
+  }
+
+  function _teleportToSettlement(idx) {
+    if (!HD.SETTLEMENTS || idx < 0 || idx >= HD.SETTLEMENTS.length) return;
+    var t = HD.SETTLEMENTS[idx];
+    HD.hero.position.set(t.pos[0], _groundAt(t.pos[0], t.pos[2]) + 0.95, t.pos[2]);
+    HD.hero.object.position.copy(HD.hero.position);
+    HD.hero.facing.set(0, 0, 1);
+    HD.hero.object.lookAt(HD.hero.position.x, HD.hero.position.y, HD.hero.position.z + 1);
+    if (HD.hud) HD.hud.showToast('Teleported to ' + t.name);
   }
 
   function _setState(s) { state = s; if (s === 'win') HD.hud.showToast('Victory — Eight Bells rung'); if (s === 'lose') HD.hud.showToast('You fell — respawn at last shrine'); }
@@ -591,7 +782,10 @@ var shotCam = null; // {pos, look} explicit shot camera override
     if (dt > 0.1) dt = 0.1;
     // always simulate sky/terrain/lights so the world is never a black void
     if (state !== 'shot') HD.sky.update(dt);
-    HD.terrain.update(HD.hero.position.x, HD.hero.position.z);
+     HD.terrain.update(HD.hero.position.x, HD.hero.position.z);
+     if (state === 'shot') {
+       HD.terrain._clearPropsNear(HD.hero.position.x, HD.hero.position.z, 46);
+     }
     if (state !== 'shot') HD.sky._updateLights();
     if (state === 'title') {
       // gentle idle camera drift behind the title overlay
@@ -605,7 +799,7 @@ var shotCam = null; // {pos, look} explicit shot camera override
     }
     _drawMinimap();
     try { renderer.render(scene, camera); } catch (e) { autotestResult.errors.push(String(e)); }
-    if (debug) _drawDebug();
+    if (debug) _drawDebug(dt);
   }
 
   function _setTitle() {
@@ -620,17 +814,18 @@ var shotCam = null; // {pos, look} explicit shot camera override
     d.id = 'debug';
     d.style.cssText = 'position:absolute;top:10px;left:10px;color:#0f0;background:rgba(0,0,0,0.7);padding:8px;font-family:monospace;font-size:12px;pointer-events:none;';
     document.body.appendChild(d);
-    window.setInterval(function () {
-      if (!debug || !d) return;
-      var h = HD.hero;
-      var tiles = HD.terrain ? Object.keys(HD.terrain.tiles).length : 0;
-      var fps = 60;
-      d.innerHTML = 'FPS ' + fps + ' | tiles ' + tiles + ' | pos ' + Math.round(h.position.x) + ',' + Math.round(h.position.z) +
-        ' | seed ' + HD.DEFAULT_SEED + ' | weather ' + (HD.sky ? HD.sky.weather : '-') + ' | state ' + state;
-    }, 250);
   }
 
-  function _drawDebug() {}
+  function _drawDebug(dt) {
+    var d = document.getElementById('debug');
+    if (!d) return;
+    var h = HD.hero;
+    var tiles = HD.terrain ? Object.keys(HD.terrain.tiles).length : 0;
+    var instFPS = dt > 0 ? 1 / dt : 60;
+    fpsEMA = fpsEMA * 0.9 + instFPS * 0.1;
+    d.innerHTML = 'FPS ' + Math.round(fpsEMA) + ' | tiles ' + tiles + ' | pos ' + Math.round(h.position.x) + ',' + Math.round(h.position.z) +
+      ' | seed ' + HD.DEFAULT_SEED + ' | weather ' + (HD.sky ? HD.sky.weather : '-') + ' | state ' + state;
+  }
 
   // ------------------------------------------------------------------ win/lose screens
   function _renderEnd() {

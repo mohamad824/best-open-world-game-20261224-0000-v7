@@ -113,7 +113,7 @@ var HD = window.HD || (window.HD = {});
       g.add(head);
       g.position.set(x, 0, z);
       this.scene.add(g);
-      var ent = { mesh: g, kind: 'boss', bossKind: kind, state: 'patrol', x: x, z: z, homeX: x, homeZ: z, targetX: x, targetZ: z, timer: 0, attackCd: 0, health: hp, maxHp: hp, alive: true };
+      var ent = { mesh: g, kind: 'boss', bossKind: kind, state: 'patrol', x: x, z: z, homeX: x, homeZ: z, targetX: x, targetZ: z, timer: 0, attackCd: 0, health: hp, maxHp: hp, alive: true, phase: 1, enrage: false };
       ent.mesh.position.y = kind === 'ember' ? 0 : 0.75;
       this.list.push(ent); this.bosses.push(ent);
       return ent;
@@ -123,6 +123,15 @@ var HD = window.HD || (window.HD = {});
         var e = this.list[i];
         if (!e.alive) { this.scene.remove(e.mesh); this.list.splice(i, 1); continue; }
         this._updateEnt(e, dt, hero, terrain);
+        if (e.health <= 0) {
+          e.alive = false;
+          if (e.kind === 'boss') {
+            HD.inventory.coins += 150;
+            if (HD.hud) HD.hud.showToast('Boss defeated — +150 coins');
+          }
+          this.scene.remove(e.mesh);
+          this.list.splice(i, 1);
+        }
       }
     },
     _updateEnt: function (e, dt, hero, terrain) {
@@ -181,17 +190,22 @@ var HD = window.HD || (window.HD = {});
       } else if (e.kind === 'boss') {
         if (dist < 34) { e.state = 'chase'; e.timer = 0; }
         e.timer += dt;
+        // boss phases: enrage at 66% and 33% HP
+        var hpRatio = e.maxHp > 0 ? e.health / e.maxHp : 1;
+        if (!e.enrage && hpRatio <= 0.66) { e.enrage = true; e.phase = 2; if (HD.hud) HD.hud.showToast('ENRAGED'); var pb = document.getElementById('phase-banner'); if (pb) { pb.textContent = 'ENRAGED'; pb.style.display = ''; } }
+        else if (e.phase < 3 && hpRatio <= 0.33) { e.phase = 3; if (HD.hud) HD.hud.showToast('ENRAGED'); var pb = document.getElementById('phase-banner'); if (pb) { pb.textContent = 'ENRAGED'; pb.style.display = ''; } }
+        var mult = e.enrage ? 1.5 : 1;
         if (e.state === 'chase' && e.timer > 4) { e.state = 'patrol'; e.timer = 0; }
         e.attackCd = (e.attackCd || 0) - dt;
         if (e.state === 'chase') {
-          if (dist < 3.4 && e.attackCd <= 0) { e.attackCd = 1.8; hero.takeDamage(e.bossKind === 'ember' ? 24 : e.bossKind === 'frost' ? 18 : 30); }
-          else { var d = dist || 1; e.x += (dx / d) * 5.5 * dt; e.z += (dz / d) * 5.5 * dt; }
+          if (dist < 3.4 && e.attackCd <= 0) { e.attackCd = 1.8; hero.takeDamage((e.bossKind === 'ember' ? 24 : e.bossKind === 'frost' ? 18 : 30) * mult); }
+          else { var d = dist || 1; e.x += (dx / d) * 5.5 * mult * dt; e.z += (dz / d) * 5.5 * mult * dt; }
         } else {
           if (e.timer > 8) { e.timer = 0; e.homeX += (Math.random() * 2 - 1) * 10; e.homeZ += (Math.random() * 2 - 1) * 10; }
           var tx = e.homeX, tz = e.homeZ;
           var dx2 = tx - e.x, dz2 = tz - e.z;
           var d2 = Math.sqrt(dx2 * dx2 + dz2 * dz2) || 1;
-          e.x += (dx2 / d2) * 1.8 * dt; e.z += (dz2 / d2) * 1.8 * dt;
+          e.x += (dx2 / d2) * 1.8 * mult * dt; e.z += (dz2 / d2) * 1.8 * mult * dt;
         }
       }
       e.mesh.position.set(e.x, terrain ? terrain.getHeight(e.x, e.z) : 0, e.z);

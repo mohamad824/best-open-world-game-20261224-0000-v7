@@ -32,7 +32,31 @@ var HD = window.HD || (window.HD = {});
       var reps = this.reputation;
       var base = npc.dialog;
       if (reps[npc.settlement.toLowerCase().split(' ')[0]] > 10) base = 'Greetings, friend of ' + npc.settlement + '.';
-      return base;
+      var hour = (typeof this._hour === 'number') ? this._hour : new Date().getHours();
+      return base + ' [' + this.scheduleFor(hour) + ']';
+    },
+    scheduleFor: function (hour) {
+      if (hour >= 7 && hour < 17) return 'work';
+      if (hour >= 17 && hour < 19) return 'eat';
+      return 'sleep';
+    },
+    contract: function () {
+      var types = ['hunt', 'deliver', 'protect', 'fetch'];
+      var idx = this.completedContracts % types.length;
+      var settlements = HD.SETTLEMENTS || [];
+      var si = this.completedContracts % (settlements.length || 1);
+      var target = settlements.length ? settlements[si].name : 'Aurel';
+      var c = { type: types[idx], target: target, reward: 50 + idx * 25 };
+      this.activeContract = c;
+      return c;
+    },
+    completeContract: function () {
+      if (!this.activeContract) return false;
+      var r = this.activeContract.reward || 0;
+      if (HD.inventory) HD.inventory.coins = (HD.inventory.coins || 0) + r;
+      this.completedContracts++;
+      this.activeContract = null;
+      return true;
     },
     chapterTask: function () {
       var c = HD.CHAPTERS[this.chapter - 1];

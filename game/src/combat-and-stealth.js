@@ -87,6 +87,24 @@ var HD = window.HD || (window.HD = {});
           if (e.health <= 0) { e.alive = false; hero.coins += 12; }
         }
       }
+      // bosses also take melee damage
+      for (var i = 0; i < creatures.bosses.length; i++) {
+        var e = creatures.bosses[i];
+        if (!e.alive) continue;
+        var dx = e.x - hero.position.x, dz = e.z - hero.position.z;
+        var d = Math.sqrt(dx * dx + dz * dz);
+        var inCone = this.locked === e || Math.abs(Math.atan2(dx, dz) - Math.atan2(hero.facing.x, hero.facing.z)) < 1.4;
+        if (d < reach && inCone) {
+          var dmg = 22 + hero.combatBonus || 22;
+          if (this.combo === 3) dmg *= 1.6;
+          e.health -= dmg;
+          this._spawnDamage(e, dmg);
+          this._spawnSpark(e);
+          hitAny = true;
+          this.hitStop = 0.06;
+          if (e.health <= 0) e.alive = false;
+        }
+      }
       // block stamina cost handled in update
       return hitAny;
     },
@@ -100,6 +118,13 @@ var HD = window.HD || (window.HD = {});
         var dx = e.x - hero.position.x, dz = e.z - hero.position.z;
         var d = Math.sqrt(dx * dx + dz * dz);
         if (d < 60) { e.health -= 30; hit = true; this._spawnDamage(e, 30); this._spawnSpark(e); if (e.health <= 0) { e.alive = false; hero.coins += 12; } break; }
+      }
+      for (var i = 0; i < HD.creatures.bosses.length; i++) {
+        var e = HD.creatures.bosses[i];
+        if (!e.alive) continue;
+        var dx = e.x - hero.position.x, dz = e.z - hero.position.z;
+        var d = Math.sqrt(dx * dx + dz * dz);
+        if (d < 60) { e.health -= 30; hit = true; this._spawnDamage(e, 30); this._spawnSpark(e); if (e.health <= 0) e.alive = false; break; }
       }
       this._spawnSpark({ x: hero.position.x + dir.x * 40, z: hero.position.z + dir.z * 40, y: hero.position.y + 1.2 });
     },
