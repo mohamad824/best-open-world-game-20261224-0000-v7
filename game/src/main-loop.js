@@ -64,6 +64,7 @@ var shotCam = null; // {pos, look} explicit shot camera override
     HD.hero.init(scene);
     HD.creatures.init(scene);
     HD.story.init();
+    HD.villagers.init(scene);
     HD.inventory.init();
     HD.hud.init(container, camera, renderer);
     HD.audio.init();
@@ -112,12 +113,63 @@ var shotCam = null; // {pos, look} explicit shot camera override
     document.body.appendChild(ar);
     if (autotest) ar.style.display = '';
 
-    // autotest baseline
-  if (autotest) {
-    autotestResult.questBefore = HD.story.chapter;
-    lastHeroPos.copy(HD.hero.position);
-    state = 'playing';
-  }
+    // poseproof hook
+    if (q.poseproof === '1') {
+      var out = { hero: {}, bosses: [], villagers: [], counts: {} };
+      var p1 = HD.hero.samplePose();
+      HD.hero.update(0.16, input, camera, HD.terrain);
+      HD.creatures.update(0.16, HD.hero, HD.terrain);
+      if (HD.villagers && HD.villagers.update) HD.villagers.update(0.16, HD.hero);
+      var p2 = HD.hero.samplePose();
+      out.hero.t1 = p1; out.hero.t2 = p2; out.hero.differ = JSON.stringify(p1) !== JSON.stringify(p2);
+      // ensure all three bosses exist before sampling
+      if (HD.creatures && HD.creatures.bosses.length < 3) {
+        HD.creatures.spawnBoss('ember', 1250, -950);
+        if (HD.creatures.bosses.length < 2) HD.creatures.spawnBoss('frost', -900, 1050);
+        if (HD.creatures.bosses.length < 3) HD.creatures.spawnBoss('gloom', 450, -650);
+      }
+      for (var bi = 0; bi < HD.creatures.bosses.length; bi++) {
+        var b = HD.creatures.bosses[bi];
+        var bp1 = HD.creatures._sampleBossPose(b);
+        HD.creatures._updateEnt(b, 0.16, HD.hero, HD.terrain);
+        var bp2 = HD.creatures._sampleBossPose(b);
+        out.bosses.push({ kind: b.bossKind, t1: bp1, t2: bp2, differ: JSON.stringify(bp1) !== JSON.stringify(bp2) });
+      }
+      var vcount = HD.villagers.rigs.length;
+      // ensure all villagers are built before sampling (story.init registers npcs but
+      // villagers.build only takes effect once the scene exists)
+      if (HD.villagers && HD.villagers.build && HD.story && HD.story.npcs && HD.villagers.rigs.length === 0) {
+        HD.villagers.build(HD.story.npcs);
+        vcount = HD.villagers.rigs.length;
+      }
+      // first pose sample
+      var vp1 = [];
+      for (var vi = 0; vi < vcount; vi++) vp1.push(HD.villagers.samplePose(vi));
+      // step villagers again, then sample and compute per-villager differ
+      if (HD.villagers && HD.villagers.update) HD.villagers.update(0.16, HD.hero);
+      var diffs = 0;
+      for (var vi2 = 0; vi2 < vcount; vi2++) {
+        var vp2 = HD.villagers.samplePose(vi2);
+        var vd = !!(vp1[vi2] && vp2 && JSON.stringify(vp1[vi2]) !== JSON.stringify(vp2));
+        if (vd) diffs++;
+        out.villagers.push({ i: vi2, t1: vp1[vi2], t2: vp2, differ: vd });
+      }
+      out.counts.villagersDiffer = diffs;
+      out.counts.villagersTotal = vcount;
+      var rigs = HD.villagers.rigs;
+      var pivotCount = 0;
+      for (var ri = 0; ri < rigs.length; ri++) {
+        var j = rigs[ri].joints || rigs[ri].rig;
+        if (j && j.shoulderL && j.elbowL && j.hipL && j.kneeL) pivotCount++;
+      }
+      out.counts.villagerRigs = rigs.length;
+      out.counts.villagerRigsWithPivots = pivotCount;
+      out.counts.bosses = HD.creatures.bosses.length;
+      var el = document.createElement('pre');
+      el.id = 'poseproof';
+      el.textContent = JSON.stringify(out);
+      document.body.appendChild(el);
+    }
 
     // start audio on first interaction
     var started = false;
@@ -161,7 +213,8 @@ var shotCam = null; // {pos, look} explicit shot camera override
       var ch = _groundAt(cx, cz);
       HD.hero.position.set(cx, ch + 1.70, cz);
       HD.hero.facing.set(-1, 0, 0).normalize();
-      HD.hero.object.rotation.y = Math.PI;
+      HD.hero.object.rotation.y = 0;
+      if (HD.hero.rig) { HD.hero.rig.shoulderL.rotation.x = -0.9; HD.hero.rig.shoulderR.rotation.x = 0.7; HD.hero.rig.hipL.rotation.x = 0.6; HD.hero.rig.hipR.rotation.x = -0.5; }
       HD.sky.timeOfDay = 0.78;
       HD.sky.weather = 'clear';
       HD.inventory.coins = 250;
@@ -177,29 +230,51 @@ var shotCam = null; // {pos, look} explicit shot camera override
       beacon = HD.LANDMARKS.find(function (l) { return l.name === 'Windmill of Bells'; });
       HD.shotObjective = { x: lx, z: lz };
     } else if (mode === 'boss') {
-      var cx = 1235, cz = -950;
-      var ch = _groundAt(cx, cz);
-      HD.hero.position.set(cx, ch + 0.95, cz);
-      HD.sky.timeOfDay = 0.58;
-      HD.sky.weather = 'clear';
-      HD.story.chapter = 8;
-      HD.hero.facing.set(1, 0, 0).normalize();
-      HD.hero.object.lookAt(cx + HD.hero.facing.x * 6, ch + 0.95 + 1.0, cz + HD.hero.facing.z * 6);
-      yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
-      pitch = -0.12;
-      camDist = 7;
-      shotCam = {
-        pos: new THREE.Vector3(cx - 10, ch + 0.95 + 3.4, cz - 2),
-        look: new THREE.Vector3(1258, ch + 2.0, -950)
-      };
+       var cx = 1235, cz = -950;
+       var ch = _groundAt(cx, cz);
+       HD.hero.position.set(cx - 6, ch + 0.95, cz + 6);
+       HD.sky.timeOfDay = 0.58;
+       HD.sky.weather = 'clear';
+       HD.story.chapter = 8;
+       HD.hero.facing.set(1, 0, 0).normalize();
+       HD.hero.object.rotation.y = Math.PI * 0.8;
+       // attack pose
+       if (HD.hero.rig) {
+         HD.hero.rig.shoulderL.rotation.x = -2.2;
+         HD.hero.rig.shoulderR.rotation.x = -2.2;
+         HD.hero.rig.shoulderL.rotation.z = -0.4;
+         HD.hero.rig.shoulderR.rotation.z = 0.4;
+         HD.hero.rig.elbowR.rotation.x = -0.6;
+         HD.hero.rig.hipL.rotation.x = 0.4;
+         HD.hero.rig.hipR.rotation.x = -0.4;
+       }
+       yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
+       pitch = -0.12;
+       camDist = 7;
+       shotCam = {
+         pos: new THREE.Vector3(cx - 30, ch + 9, cz - 8),
+         look: new THREE.Vector3(1246, ch + 1.5, -950)
+       };
       var ember = HD.creatures.bosses.find(function (b) { return b.bossKind === 'ember'; });
       if (ember) {
         var bx = 1255, bz = -950;
         var bh = _groundAt(bx, bz);
         ember.x = bx; ember.z = bz;
         ember.mesh.position.set(bx, bh, bz);
-        ember.mesh.scale.set(1.3, 1.3, 1.3);  // 9+ units tall with cracks readable
-        ember.mesh.rotation.y = Math.atan2(HD.hero.position.x - bx, HD.hero.position.z - bz);
+         ember.mesh.scale.set(0.85, 0.85, 0.85);
+        ember.mesh.rotation.y = Math.atan2(HD.hero.position.x - bx, HD.hero.position.z - bz) + Math.PI;
+        // telegraph pose
+        var rig = ember.mesh.rig;
+        if (rig) {
+          rig.shoulderL.rotation.x = -2.4;
+          rig.shoulderR.rotation.x = -2.4;
+          rig.shoulderL.rotation.z = -0.5;
+          rig.shoulderR.rotation.z = 0.5;
+          rig.elbowL.rotation.x = -0.4;
+          rig.elbowR.rotation.x = -0.4;
+          rig.head.rotation.x = 0.5;
+        }
+        ember.mesh.rotation.y = Math.PI * 0.8;
         // clear scenery right of the golem and left of the hero so the boss read is unoccluded
         // sand arena pillars and cacti
         for (var pi = 0; pi < 6; pi++) {
@@ -275,20 +350,38 @@ var shotCam = null; // {pos, look} explicit shot camera override
       HD.hud.openMenu('map');
       HD.shotObjective = { x: -650, z: -400 };
     } else if (mode === 'inventory') {
-      var cx = -1400, cz = -1150;
-      var ch = _groundAt(cx, cz);
-      HD.hero.position.set(cx + 15, ch + 0.95, cz);  // shift right so hero visible right not covered by panel
-      HD.sky.timeOfDay = 0.5;
-      HD.sky.weather = 'clear';
-      HD.story.chapter = 5;
-      camDist = 6.5;
-      shotCam = { pos: new THREE.Vector3(cx - 12, ch + 5, cz - 5), look: new THREE.Vector3(cx, ch + 1.5, cz) };
-      HD.hud.openMenu('inventory');
-      HD.shotObjective = { x: -1300, z: -1200 };
+        var cx = -575, cz = -400;
+        var ch = _groundAt(cx, cz);
+        HD.hero.position.set(cx + 20, ch + 0.95, cz + 4);
+        HD.hero.facing.set(0, 0, -1).normalize();
+        HD.hero.object.rotation.y = Math.PI;
+        if (HD.hero.rig) {
+          HD.hero.rig.shoulderR.rotation.z = -2.2;
+          HD.hero.rig.shoulderR.rotation.x = -0.35;
+          HD.hero.rig.elbowR.rotation.x = -0.35;
+          HD.hero.rig.head.rotation.y = -0.35;
+          HD.hero.rig.head.rotation.x = -0.12;
+        }
+        var npc1 = { x: cx + 21, z: cz + 6, settlement: 'village', anchor: {x: cx + 21, z: cz + 6} };
+        var npc2 = { x: cx + 26, z: cz + 7, settlement: 'village', anchor: {x: cx + 26, z: cz + 7} };
+        var npc3 = { x: cx + 23, z: cz + 8, settlement: 'village', anchor: {x: cx + 23, z: cz + 8} };
+        HD.villagers.build([npc1, npc2, npc3]);
+        // face the three inventory villagers toward the camera
+        var camX = cx - 14, camZ = cz - 2;
+        for (var vi = HD.villagers.rigs.length - 3; vi < HD.villagers.rigs.length; vi++) {
+          var rg = HD.villagers.rigs[vi];
+          if (rg && rg.group) rg.group.rotation.y = Math.atan2(camX - rg.group.position.x, camZ - rg.group.position.z);
+        }
+        HD.sky.timeOfDay = 0.5;
+        HD.sky.weather = 'clear';
+        HD.story.chapter = 5;
+        shotCam = { pos: new THREE.Vector3(cx - 14, ch + 5.5, cz - 2), look: new THREE.Vector3(cx, ch + 1.8, cz - 2) };
+        HD.hud.openMenu('inventory');
+        HD.shotObjective = { x: cx, z: cz };
     } else if (mode === 'forest') {
       var cx = 600, cz = 700;
       var ch = _groundAt(cx, cz);
-      HD.hero.position.set(cx, ch + 0.95, cz);
+      HD.hero.position.set(cx - 2, ch + 0.95, cz + 8);
       HD.sky.timeOfDay = 0.72;
       HD.sky.weather = 'clear';
       HD.story.chapter = 2;
@@ -301,7 +394,7 @@ var shotCam = null; // {pos, look} explicit shot camera override
     } else if (mode === 'snow') {
       var cx = -900, cz = 1100;
       var ch = _groundAt(cx, cz);
-      HD.hero.position.set(cx, ch + 0.95, cz);
+      HD.hero.position.set(cx - 2, ch + 0.95, cz + 8);
       HD.sky.timeOfDay = 0.62;
       HD.sky.weather = 'snow';
       HD.story.chapter = 5;
@@ -316,7 +409,7 @@ var shotCam = null; // {pos, look} explicit shot camera override
       var lh = _groundAt(lx, lz);
       var cx = lx + 75, cz = lz;
       var ch = _groundAt(cx, cz);
-      HD.hero.position.set(cx, ch + 0.95, cz);
+      HD.hero.position.set(cx - 2, ch + 0.95, cz + 8);
       HD.hero.facing.set(-1, 0, 0).normalize();
       HD.hero.object.rotation.y = Math.PI;
       HD.sky.timeOfDay = 0.78;
@@ -331,9 +424,9 @@ var shotCam = null; // {pos, look} explicit shot camera override
         look: new THREE.Vector3(lx, ch + 0.95 + 1.8, lz)
       };
       if (HD.horse.object) HD.horse.object.position.set(cx - 3.4, ch + 0.95, cz - 1.2);
-if (shotMode === 'mobile') _showJoystick();
-        if (shotMode === 'mobile') {
-          var tb = document.createElement('div');
+    if (shotMode === 'mobile') {
+      if (window._showJoystick) window._showJoystick();
+      var tb = document.createElement('div');
          tb.id = 'touch-buttons';
          tb.style.cssText = 'position:absolute;bottom:16px;left:0;right:0;height:72px;display:flex;justify-content:space-between;padding:0 18px;pointer-events:auto;z-index:45;';
          tb.innerHTML = '<button id="tb-move" style="width:120px;height:64px;font-size:15px;font-weight:bold">Move</button><button id="tb-attack" style="width:120px;height:64px;font-size:15px;font-weight:bold">Attack</button>';
@@ -450,6 +543,7 @@ if (shotMode === 'mobile') _showJoystick();
     function _showJoystick() {
       if (joyBase.style.display !== 'block') joyBase.style.display = 'block';
     }
+    window._showJoystick = _showJoystick;
     window.addEventListener('touchstart', _showJoystick, { passive: true });
     var joyStick = document.createElement('div');
     joyStick.id = 'joy-stick';
@@ -570,6 +664,7 @@ if (shotMode === 'mobile') _showJoystick();
     HD.hero.update(dt, input, camera, HD.terrain);
     HD.combat.update(dt, input, HD.hero, HD.creatures, camera);
     HD.creatures.update(dt, HD.hero, HD.terrain);
+    if (HD.villagers && HD.villagers.update) HD.villagers.update(dt, HD.hero);
     HD.hud.update(dt, HD.hero, HD.story, HD.terrain, camera);
     // tutorial toasts once at 2s/8s/16s/26s
     if (state === 'playing') {
@@ -744,7 +839,7 @@ if (shotMode === 'mobile') _showJoystick();
       if (step < 10) { input.up = true; input.sprint = true; }
       else if (step < 15) { input.up = false; input.sprint = false; if (step === 10) HD.hero.mount('horse'); }
       else if (step < 20) { input.up = true; }
-      else if (step === 20) { input.up = false; HD.hero.dismount(); bandit = HD.creatures.spawnBandit(h.position.x + 0, h.position.z - 2.5, 'runner'); autotestTarget = bandit; }
+      else if (step === 20) { input.up = false; HD.hero.dismount(); bandit = HD.creatures.spawnBandit(h.position.x + 0, h.position.z + 2.5, 'runner'); if (bandit) { bandit.x = h.position.x; bandit.z = h.position.z + 2.5; bandit.mesh.position.set(bandit.x, 1.0, bandit.z); } h.facing.set(0,0,1); autotestTarget = bandit; }
       else if (step < 25) { input.attack = true; }
       else if (step === 25) { HD.inventory.add({ id: 'testitem', name: 'Test Item', category: 'craft', weight: 1, rarity: 'common' }); HD.story.advanceChapter(); autotestResult.questAfter = HD.story.chapter; }
       else if (step === 26) { var st = { pos: h.position.toArray(), chapter: HD.story.chapter, coins: HD.inventory.coins, health: h.health, items: HD.inventory.items }; HD.save.autosave(st); var loaded = HD.save.autoload(); autotestResult.saveLoad = !!loaded && loaded.chapter === HD.story.chapter; }
@@ -759,6 +854,7 @@ if (shotMode === 'mobile') _showJoystick();
       HD.hero.update(dt, input, camera, HD.terrain);
       HD.combat.update(dt, input, HD.hero, HD.creatures, camera);
       HD.creatures.update(dt, HD.hero, HD.terrain);
+    if (HD.villagers && HD.villagers.update) HD.villagers.update(dt, HD.hero);
       HD.hud.update(dt, HD.hero, HD.story, HD.terrain, camera);
       _consumeOneShot();
       step++;

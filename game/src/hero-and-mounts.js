@@ -1,14 +1,63 @@
-// hero-and-mounts.js — low-poly hero, movement physics, horse, boat, cart, glider.
+// hero-and-mounts.js — articulated low-poly hero rig, movement physics, horse, boat, cart, glider.
 
 var HD = window.HD || (window.HD = {});
 
 (function () {
   var THREE = window.THREE;
 
+  var HERO_SCALE = 1.5;
+  var LEG_TOP = 0.95; // hip height in hero-local units (bottom of boots at ~0)
+  var HIP_Y = 0.60;
+  var CHEST_Y = 0.98;
+  var HEAD_Y = 1.46;
+  var ARM_LEN = 0.62; // upper arm
+  var FORE_LEN = 0.56; // forearm
+  var LEG_LEN = 0.55; // thigh
+  var SHIN_LEN = 0.42; // shin
+  var MAX_JOINT = Math.PI / 2 - 0.08;
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  // smooth lerp of a pose parameter toward its target (per-frame exponential, dt based)
+  function damp(cur, target, lambda, dt) {
+    return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
+  }
+
+  function mat(color) {
+    return new THREE.MeshStandardMaterial({ color: color, flatShading: true });
+  }
+
+  function box(w, h, d, color) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+    m.castShadow = true;
+    return m;
+  }
+
+  function sph(r, color, w, h) {
+    var m = new THREE.Mesh(new THREE.SphereGeometry(r, w || 8, h || 6), mat(color));
+    m.castShadow = true;
+    return m;
+  }
+
+  // pivot helper: group at joint origin, child mesh positioned along local +Y
+  function joint(color) {
+    return new THREE.Group();
+  }
+
+  function meshFromPivot(parent, geom, meshMat) {
+    var m = new THREE.Mesh(geom, meshMat);
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  }
+
   HD.hero = {
     object: null,
     body: null, cloak: null, scarf: null, sword: null, shield: null,
     cameraPivot: null,
+    rig: null,
+    posePhase: 0,
+    pose: {},
     position: new THREE.Vector3(-650, 6, -400),
     velocity: new THREE.Vector3(),
     speed: 0,
@@ -26,218 +75,622 @@ var HD = window.HD || (window.HD = {});
     glide: false,
     animTime: 0,
     scarfPhase: 0,
+    // runtime pose params (current) and target params (smoothed toward targets)
+    p: {
+      tRot: 0, tScaleY: 1,
+      shoulderSwingL: 0, shoulderSwingR: 0,
+      elbowBendL: 0.15, elbowBendR: 0.15,
+      hipSwingL: 0, hipSwingR: 0,
+      kneeBendL: 0, kneeBendR: 0,
+      lean: 0, leanTarget: 0,
+      headYaw: 0, headPitch: 0,
+      armLSwing: 0, armRSwing: 0,
+      armLBend: 0.15, armRBend: 0.15,
+      legLSwing: 0, legRSwing: 0,
+      legKBendL: 0, legKBendR: 0,
+      bob: 0, bobTarget: 0,
+      crouch: 0,
+      dodgeRoll: 0,
+      swordSwing: 0, shieldRaise: 0, swordHandRot: 0,
+      armSwingL: 0, armSwingR: 0,
+      legFlutter: 0, swimPitch: 0, armReach: 0,
+      torsoTwist: 0,
+      blend: 1
+    },
+    _prevGround: true,
+    _prevY: 0,
+    _dodgeT: 0,
+    _landSquash: 0,
+    _lastTarget: 0,
     init: function (scene) {
       var group = new THREE.Group();
-      var TEAL=0x2a9d8f, TEALD=0x217a77, SKIN=0xeac39b, BROWN=0x5d4037, RED=0xc62828, AMBER=0xffb300;
-      var torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.05, 0.42), new THREE.MeshStandardMaterial({ color: TEAL, flatShading: true }));
-      torso.position.y = 0.62;
-      group.add(torso);
-      var cloak = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.25, 0.08), new THREE.MeshStandardMaterial({ color: TEALD, flatShading: true }));
-      cloak.position.set(0, 0.62, -0.26);
-      group.add(cloak);
-      this.cloak = cloak;
-      var larm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.85, 0.2), new THREE.MeshStandardMaterial({ color: TEAL, flatShading: true }));
-      larm.position.set(-0.33, 0.75, 0.05); group.add(larm);
-      var rarm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.85, 0.2), new THREE.MeshStandardMaterial({ color: TEAL, flatShading: true }));
-      rarm.position.set(0.33, 0.75, 0.05); group.add(rarm);
-      var lhand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), new THREE.MeshStandardMaterial({ color: SKIN, flatShading: true }));
-      lhand.position.set(-0.33, 0.28, 0.05); group.add(lhand);
-      var rhand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), new THREE.MeshStandardMaterial({ color: SKIN, flatShading: true }));
-      rhand.position.set(0.33, 0.28, 0.05); group.add(rhand);
-      var head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 9, 7), new THREE.MeshStandardMaterial({ color: SKIN, flatShading: true }));
-      head.position.y = 1.58;
-      group.add(head);
-      var hood = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.55, 8), new THREE.MeshStandardMaterial({ color: TEALD, flatShading: true }));
-      hood.position.y = 1.72;
-      group.add(hood);
-      var lleg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.85, 0.22), new THREE.MeshStandardMaterial({ color: TEAL, flatShading: true }));
-      lleg.position.set(-0.17, 0.1, 0.02); group.add(lleg);
-      var rleg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.85, 0.22), new THREE.MeshStandardMaterial({ color: TEAL, flatShading: true }));
-      rleg.position.set(0.17, 0.1, 0.02); group.add(rleg);
-      var lboot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.28), new THREE.MeshStandardMaterial({ color: BROWN, flatShading: true }));
-      lboot.position.set(-0.17, -0.22, 0.03); group.add(lboot);
-      var rboot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.28), new THREE.MeshStandardMaterial({ color: BROWN, flatShading: true }));
-      rboot.position.set(0.17, -0.22, 0.03); group.add(rboot);
-      var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 10), new THREE.MeshStandardMaterial({ color: BROWN, flatShading: true }));
-      belt.position.set(0, 0.08, 0.52); belt.rotation.x = Math.PI / 2; group.add(belt);
-      var satchel = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.45, 0.22), new THREE.MeshStandardMaterial({ color: BROWN, flatShading: true }));
-      satchel.position.set(0.42, 0.0, 0.5); group.add(satchel);
-      var scarf = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.95, 6), new THREE.MeshStandardMaterial({ color: RED, flatShading: true }));
-      scarf.position.set(0, 1.45, 0.3); scarf.rotation.x = -0.5; group.add(scarf);
-      this.scarf = scarf;
-      var sword = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.05, 6), new THREE.MeshStandardMaterial({ color: AMBER, emissive: 0xff8800, emissiveIntensity: 1, flatShading: true }));
-      sword.position.set(0.38, 0.45, -0.3); sword.rotation.z = 0.9; sword.rotation.y = 0.4; group.add(sword);
-      this.sword = sword;
-      var shadow = new THREE.Mesh(new THREE.CircleGeometry(0.6, 12), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }));
+      var TEAL=0x2a9d8f, TEALD=0x217a77, SKIN=0xeac39b, BROWN=0x5d4037, DARKT=0x2e3b46,
+          RED=0xc62828, AMBER=0xffb300, LEATHER=0x4e342e, TAN=0x8d6e63, STONE=0x7a8b99;
+
+      this.object = group;
+      group.scale.setScalar(HERO_SCALE);
+
+      // ---- hips / pelvis pivot ----
+      var hips = new THREE.Group();
+      hips.position.set(0, LEG_TOP + 0.02, 0);
+      hips.name = 'hips';
+      group.add(hips);
+      this.rig = { hips: hips, torso: null, head: null, shoulderL: null, shoulderR: null,
+        elbowL: null, elbowR: null, handL: null, handR: null, hipL: null, hipR: null,
+        kneeL: null, kneeR: null, ankleL: null, ankleR: null, footL: null, footR: null };
+
+      // pelvis mesh sits below the pivot (boots rest near y=0 at scale 1)
+      var pelvis = box(0.5, 0.22, 0.34, TEAL);
+      pelvis.position.y = -0.11;
+      hips.add(pelvis);
+
+      // ---- torso pivot (chest) ----
+      var torso = new THREE.Group();
+      torso.position.set(0, CHEST_Y, 0);
+      torso.name = 'torso';
+      hips.add(torso);
+      this.rig.torso = torso;
+
+      // chest / tunic
+      var chest = box(0.56, 0.62, 0.4, TEAL);
+      chest.position.set(0, 0.12, 0);
+      torso.add(chest);
+      // belt
+      var belt = box(0.58, 0.14, 0.42, BROWN);
+      belt.position.set(0, -0.28, 0);
+      torso.add(belt);
+      var buckle = box(0.12, 0.1, 0.1, AMBER);
+      buckle.position.set(0, -0.28, 0.22);
+      torso.add(buckle);
+      // tunic skirt panels (slightly wider, darker hem)
+      var hemL = box(0.3, 0.3, 0.36, TEALD);
+      hemL.position.set(-0.13, -0.52, 0);
+      torso.add(hemL);
+      var hemR = box(0.3, 0.3, 0.36, TEALD);
+      hemR.position.set(0.13, -0.52, 0);
+      torso.add(hemR);
+      // tunic back (cape) — 3 chained segments hanging from the shoulders
+      var back0 = box(0.4, 0.42, 0.12, TEALD);
+      back0.position.set(0, -0.16, -0.24);
+      torso.add(back0);
+      var back1 = box(0.4, 0.42, 0.12, TEALD);
+      back1.position.set(0, -0.5, -0.24);
+      torso.add(back1);
+      var back2 = box(0.4, 0.42, 0.12, TEALD);
+      back2.position.set(0, -0.84, -0.24);
+      torso.add(back2);
+      this.cloak = new THREE.Group();
+      this.cloak.add(back0, back1, back2);
+      this.cloak.name = 'cloak';
+      // chain transform will be applied per frame in _poseHero
+
+      // ---- head pivot ----
+      var head = new THREE.Group();
+      head.position.set(0, 0.55, 0);
+      head.name = 'head';
+      torso.add(head);
+      this.rig.head = head;
+
+      var skull = sph(0.27, SKIN, 10, 8);
+      skull.position.y = 0.06;
+      head.add(skull);
+      // jaw/chin
+      var jaw = box(0.2, 0.12, 0.2, SKIN);
+      jaw.position.set(0, -0.1, 0.04);
+      head.add(jaw);
+      // eyes
+      var eyeMat = mat(DARKT);
+      var eyeL = box(0.05, 0.05, 0.03, 0xffffff);
+      eyeL.position.set(-0.1, 0.1, 0.22);
+      head.add(eyeL);
+      var eyeR = box(0.05, 0.05, 0.03, 0xffffff);
+      eyeR.position.set(0.1, 0.1, 0.22);
+      head.add(eyeR);
+      // hair cap
+      var hair = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(TEALD));
+      hair.position.y = 0.16;
+      hair.scale.set(1, 1.15, 1);
+      head.add(hair);
+      // hair tufts
+      var tuftL = box(0.14, 0.1, 0.08, TEALD);
+      tuftL.position.set(-0.2, 0.32, 0.12); tuftL.rotation.z = 0.5;
+      head.add(tuftL);
+      var tuftR = box(0.14, 0.1, 0.08, TEALD);
+      tuftR.position.set(0.2, 0.32, 0.12); tuftR.rotation.z = -0.5;
+      head.add(tuftR);
+      // scarf: 3 chained segments from neck, trailing behind (cloth)
+      var scarfBase = new THREE.Group();
+      scarfBase.position.set(0, 0.18, 0.22);
+      scarfBase.name = 'scarf';
+      head.add(scarfBase);
+      this.scarf = scarfBase;
+      var seg0 = box(0.16, 0.12, 0.55, RED); seg0.position.set(0, 0, -0.1); scarfBase.add(seg0);
+      var seg1 = box(0.14, 0.1, 0.5, RED); seg1.position.set(0, -0.02, -0.45); scarfBase.add(seg1);
+      var seg2 = box(0.12, 0.08, 0.45, RED); seg2.position.set(0, -0.02, -0.78); scarfBase.add(seg2);
+
+      // ---- shoulders ----
+      var shoulderSpec = [[-0.34, 0.62, 0], [0.34, 0.62, 0]];
+      this.rig.shoulderL = new THREE.Group();
+      this.rig.shoulderR = new THREE.Group();
+      this.rig.shoulderL.name = 'shoulderL';
+      this.rig.shoulderR.name = 'shoulderR';
+      torso.add(this.rig.shoulderL);
+      torso.add(this.rig.shoulderR);
+
+      // ---- arms ----
+      function buildArm(shoulder, upperColor, gloveMat) {
+        var upper = meshFromPivot(shoulder, new THREE.BoxGeometry(0.17, ARM_LEN, 0.2), mat(upperColor));
+        upper.position.y = -ARM_LEN / 2;
+        shoulder.add(upper);
+        // elbow pivot below upper arm end
+        var elbow = new THREE.Group();
+        elbow.position.y = -ARM_LEN;
+        shoulder.add(elbow);
+        this.rig[shoulder === this.rig.shoulderL ? 'elbowL' : 'elbowR'] = elbow;
+        var fore = meshFromPivot(elbow, new THREE.BoxGeometry(0.15, FORE_LEN, 0.18), mat(upperColor));
+        fore.position.y = -FORE_LEN / 2;
+        elbow.add(fore);
+        var hand = new THREE.Group();
+        hand.position.y = -FORE_LEN;
+        elbow.add(hand);
+        this.rig[shoulder === this.rig.shoulderL ? 'handL' : 'handR'] = hand;
+        var cuff = box(0.17, 0.14, 0.2, LEATHER);
+        cuff.position.y = -0.02;
+        hand.add(cuff);
+        var skin = sph(0.12, SKIN, 8, 6);
+        skin.position.y = -0.18;
+        hand.add(skin);
+        return hand;
+      }
+
+      var handL = buildArm.call(this, this.rig.shoulderL, TEAL, mat(SKIN));
+      var handR = buildArm.call(this, this.rig.shoulderR, TEAL, mat(SKIN));
+      this.rig.handL = handL;
+      this.rig.handR = handR;
+
+      // ---- legs ----
+      function buildLeg(hip, upperColor) {
+        var thigh = meshFromPivot(hip, new THREE.BoxGeometry(0.22, LEG_LEN, 0.24), mat(upperColor));
+        thigh.position.y = -LEG_LEN / 2;
+        hip.add(thigh);
+        var knee = new THREE.Group();
+        knee.position.y = -LEG_LEN;
+        hip.add(knee);
+        this.rig[hip === this.rig.hipL ? 'kneeL' : 'kneeR'] = knee;
+        var shin = meshFromPivot(knee, new THREE.BoxGeometry(0.19, SHIN_LEN, 0.22), mat(TEALD));
+        shin.position.y = -SHIN_LEN / 2;
+        knee.add(shin);
+        var ankle = new THREE.Group();
+        ankle.position.y = -SHIN_LEN;
+        knee.add(ankle);
+        this.rig[hip === this.rig.hipL ? 'ankleL' : 'ankleR'] = ankle;
+        var foot = new THREE.Group();
+        foot.position.y = 0;
+        ankle.add(foot);
+        this.rig[hip === this.rig.hipL ? 'footL' : 'footR'] = foot;
+        var boot = box(0.26, 0.3, 0.4, BROWN);
+        boot.position.set(0, -0.15, 0.06);
+        foot.add(boot);
+        var toe = box(0.24, 0.16, 0.18, DARKT);
+        toe.position.set(0, -0.2, 0.26);
+        foot.add(toe);
+      }
+      this.rig.hipL = new THREE.Group();
+      this.rig.hipR = new THREE.Group();
+      this.rig.hipL.name = 'hipL';
+      this.rig.hipR.name = 'hipR';
+      hips.add(this.rig.hipL);
+      hips.add(this.rig.hipR);
+      this.rig.hipL.position.set(-0.16, 0.06, 0);
+      this.rig.hipR.position.set(0.16, 0.06, 0);
+      buildLeg.call(this, this.rig.hipL, TEAL);
+      buildLeg.call(this, this.rig.hipR, TEAL);
+
+      // ---- belt / satchel / boots accents ----
+      var satchel = box(0.28, 0.4, 0.2, LEATHER);
+      satchel.position.set(0.42, 0.02, 0.45);
+      torso.add(satchel);
+      var satFlap = box(0.3, 0.12, 0.06, BROWN);
+      satFlap.position.set(0.42, 0.14, 0.56);
+      torso.add(satFlap);
+
+      // ---- sword parented to right hand pivot ----
+      var swordPivot = new THREE.Group();
+      swordPivot.name = 'swordPivot';
+      handR.add(swordPivot);
+      this.rig.swordPivot = swordPivot;
+      var sword = box(0.07, 1.05, 0.07, AMBER);
+      sword.position.set(0, -0.62, 0.02);
+      sword.castShadow = true;
+      swordPivot.add(sword);
+      var guard = box(0.24, 0.08, 0.09, LEATHER);
+      guard.position.set(0, -0.09, 0.02);
+      swordPivot.add(guard);
+      var pommel = sph(0.07, RED, 8, 6);
+      pommel.position.set(0, 0.06, 0.02);
+      swordPivot.add(pommel);
+      this.sword = swordPivot;
+
+      // ---- shield on left forearm ----
+      var shieldPivot = new THREE.Group();
+      shieldPivot.name = 'shieldPivot';
+      handL.add(shieldPivot);
+      this.rig.shieldPivot = shieldPivot;
+      var shield = box(0.24, 0.4, 0.07, 0x8d6e63);
+      shield.position.set(0, -0.28, -0.1);
+      shield.castShadow = true;
+      shieldPivot.add(shield);
+      var rim = box(0.27, 0.43, 0.05, TAN);
+      rim.position.set(0, -0.28, -0.14);
+      shieldPivot.add(rim);
+      var boss = box(0.12, 0.12, 0.06, RED);
+      boss.position.set(0, -0.28, -0.19);
+      shieldPivot.add(boss);
+      this.shield = shieldPivot;
+
+      // ---- ground shadow ----
+      var shadow = new THREE.Mesh(new THREE.CircleGeometry(0.62, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
       shadow.rotation.x = -Math.PI / 2;
-      shadow.position.y = 0.02;
+      shadow.position.y = 0.01;
       group.add(shadow);
       this.shadow = shadow;
 
+      // ---- mount ghosts are parented under the hero group so they ride along ----
+      // (horse/boat/cart objects are separate scene objects; hero stays grounded on them)
+
+      this._poseTarget(0);
       group.position.copy(this.position);
-      group.position.copy(this.position);
-      group.scale.setScalar(1.5);
+      group.rotation.set(0, 0, 0);
       scene.add(group);
-      this.object = group;
       this.cameraPivot = new THREE.Object3D();
       scene.add(this.cameraPivot);
     },
-    // input: {left,right,up,down,sprint,jump,attack,block,dodge,interact,crouch,glide}
+    _posePhaseNow: function (st) {
+      var rate = st === 'run' ? 17 : (st === 'walk' || st === 'ride') ? 10 : 0;
+      return this.animTime * rate;
+    },
+    // set smoothed target params; values are in hero-local radians/units
+    _poseTarget: function (phase) {
+      var T = this.p, t = T;
+      var st = this.state, speed = this.speed, f = this.facing;
+      var isRun = st === 'run';
+      var isWalk = st === 'walk' || st === 'ride';
+      var speedNorm = clamp(speed / 11, 0, 1);
+      var T0 = phase;
+      var cyc = isRun ? 1.6 : (isWalk ? 1.1 : 0);
+      var phaseRate = (isRun ? 17 : isWalk ? 10 : 0);
+      var ph = (typeof T0 === 'number' ? T0 : this.posePhase);
+
+      t.bobTarget = (st === 'walk' || st === 'run') ? Math.abs(Math.sin(ph * Math.PI)) * 0.09 * speedNorm : 0;
+      t.leanTarget = (st === 'run' ? 0.22 : 0.08) * speedNorm + (st === 'climb' ? 0.4 : 0);
+      t.headYawTarget = Math.sin(this.animTime * 0.35) * 0.35;
+      t.headPitchTarget = st === 'climb' ? 0.45 : 0;
+      t.swordSwingTarget = 0;
+      t.shieldRaiseTarget = 0;
+      t.dodgeRollTarget = 0;
+      t.crouchTarget = 0;
+      t.torsoTwistTarget = 0;
+      t.swimPitchTarget = 0;
+      t.armReachTarget = 0;
+      t.legFlutterTarget = 0;
+
+      if (st === 'idle') {
+        t.armSwingLTarget = 0; t.armSwingRTarget = 0;
+        t.legLSwingTarget = 0; t.legRSwingTarget = 0;
+        t.legKBendTargetL = 0.12; t.legKBendTargetR = 0.12;
+      } else if (st === 'walk' || st === 'run') {
+        var sw = isRun ? 1 : 0.7;
+        t.armSwingLTarget = -Math.sin(ph) * 0.9 * sw;
+        t.armSwingRTarget = Math.sin(ph) * 0.9 * sw;
+        t.legLSwingTarget = Math.sin(ph) * 1.05 * sw;
+        t.legRSwingTarget = -Math.sin(ph) * 1.05 * sw;
+        t.legKBendTargetL = clamp(0.25 + Math.max(0, Math.sin(ph - 1.2)) * 1.1, 0, MAX_JOINT) * (isRun ? 1 : 0.8);
+        t.legKBendTargetR = clamp(0.25 + Math.max(0, Math.sin(-ph - 1.2)) * 1.1, 0, MAX_JOINT) * (isRun ? 1 : 0.8);
+        t.armLBendTarget = isRun ? 1.9 : 1.5;
+        t.armRBendTarget = isRun ? 1.9 : 1.5;
+      } else if (st === 'jump') {
+        t.crouchTarget = -0.15;
+        t.legKBendTargetL = 1.3; t.legKBendTargetR = 1.3;
+        t.legLSwingTarget = 0.5; t.legRSwingTarget = 0.5;
+        t.armSwingLTarget = 0.9; t.armSwingRTarget = 0.9;
+        t.armLBendTarget = 0.3; t.armRBendTarget = 0.3;
+      } else if (st === 'fall') {
+        t.legKBendTargetL = 0.6; t.legKBendTargetR = 0.6;
+        t.legLSwingTarget = -0.4; t.legRSwingTarget = 0.4;
+        t.armSwingLTarget = -0.9; t.armSwingRTarget = 0.9;
+        t.armLBendTarget = 0.6; t.armRBendTarget = 0.6;
+      } else if (st === 'glide') {
+        t.legLSwingTarget = 0; t.legRSwingTarget = 0;
+        t.legKBendTargetL = 0.4; t.legKBendTargetR = 0.4;
+        t.armSwingLTarget = 1.1; t.armSwingRTarget = 1.1;
+        t.armLBendTarget = 0.25; t.armRBendTarget = 0.25;
+        t.swimPitchTarget = 0;
+      } else if (st === 'swim') {
+        t.swimPitchTarget = -1.15;
+        t.armSwingLTarget = Math.sin(ph) * 1.2;
+        t.armSwingRTarget = -Math.sin(ph) * 1.2;
+        t.legFlutterTarget = Math.sin(ph * 2) * 0.5;
+        t.armLBendTarget = 1.2; t.armRBendTarget = 1.2;
+      } else if (st === 'climb') {
+        t.leanTarget = 0.55;
+        t.armSwingLTarget = 1.3; t.armSwingRTarget = -1.3;
+        t.armLBendTarget = 0.5; t.armRBendTarget = 0.5;
+        t.legLSwingTarget = Math.sin(ph) * 0.5;
+        t.legRSwingTarget = -Math.sin(ph) * 0.5;
+        t.legKBendTargetL = 0.9; t.legKBendTargetR = 0.9;
+      } else if (st === 'attack') {
+        t.torsoTwistTarget = 0.6;
+        t.swordSwingTarget = Math.sin(ph) * 1.4;
+        t.armSwingRTarget = -Math.sin(ph) * 2.2;
+        t.armRBendTarget = 0.4;
+        t.armSwingLTarget = Math.sin(ph) * 0.5;
+        t.armLBendTarget = 1.2;
+      } else if (st === 'block') {
+        t.shieldRaiseTarget = 1.2;
+        t.crouchTarget = 0.4;
+        t.armSwingLTarget = -1.6;
+        t.armLBendTarget = 0.2;
+        t.armSwingRTarget = 0;
+        t.armRBendTarget = 1.0;
+      } else if (st === 'dodge') {
+        t.dodgeRollTarget = Math.sin(ph * Math.PI) * Math.PI;
+        t.crouchTarget = 0.5;
+        t.armSwingLTarget = -0.6; t.armSwingRTarget = 0.6;
+      } else if (st === 'ride') {
+        t.legKBendTargetL = 1.1; t.legKBendTargetR = 1.1;
+        t.legLSwingTarget = 0; t.legRSwingTarget = 0;
+        t.armSwingLTarget = 0; t.armSwingRTarget = 0;
+        t.armLBendTarget = 1.3; t.armRBendTarget = 1.3;
+        t.bobTarget = Math.abs(Math.sin(this.animTime * 6)) * 0.05;
+      }
+
+      // derived joint targets (sword swing arc, shield raise, dodge roll handled separately)
+      t.armRSwingTarget = t.armRSwingTarget || 0;
+      t.shoulderSwingL = t.armSwingLTarget;
+      t.shoulderSwingR = t.armSwingRTarget;
+      t.elbowBendL = t.armLBendTarget;
+      t.elbowBendR = t.armRBendTarget;
+      t.hipSwingL = t.legLSwingTarget;
+      t.hipSwingR = t.legRSwingTarget;
+      t.kneeBendL = t.legKBendTargetL;
+      t.kneeBendR = t.legKBendTargetR;
+      t.crouch = t.crouchTarget;
+      t.lean = t.leanTarget;
+      t.headYaw = t.headYawTarget;
+      t.headPitch = t.headPitchTarget;
+      t.bob = t.bobTarget;
+      t.swordSwing = t.swordSwingTarget;
+      t.shieldRaise = t.shieldRaiseTarget;
+      t.torsoTwist = t.torsoTwistTarget;
+      t.swimPitch = t.swimPitchTarget;
+      t.armReach = t.armReachTarget;
+      t.legFlutter = t.legFlutterTarget;
+      t.dodgeRoll = t.dodgeRollTarget;
+    },
+    // per-frame update: advance animTime, update state from input, call animation
     update: function (dt, input, camera, terrain) {
-      this.animTime += dt;
-      this.scarfPhase += dt * 4;
-      var grounded = this._groundHeight(terrain) !== null;
-      this.onGround = grounded && !this.inWater;
-      var inWater = this.inWater;
-      var state = this.state;
-
-      // mount overrides
-      if (this.mounted) {
-        this._updateMount(dt, input, camera, terrain);
-        this.cameraPivot.position.copy(this.object.position).add(new THREE.Vector3(0, 1.4, 0));
-        this.cameraPivot.quaternion.copy(this.object.quaternion);
-        return;
-      }
-
-      // movement wish direction (camera-relative)
-      var cam = camera;
-      var forward = new THREE.Vector3();
-      cam.getWorldDirection(forward);
-      forward.y = 0; forward.normalize();
-      var right = new THREE.Vector3().crossVectors(cam.up, forward).normalize();
-      var wish = new THREE.Vector3();
-      if (input.left) wish.add(right.clone().multiplyScalar(-1));
-      if (input.right) wish.add(right);
-      if (input.up) wish.add(forward);
-      if (input.down) wish.add(forward.clone().multiplyScalar(-1));
-      var wishSpeed = 0;
-      var moving = wish.lengthSq() > 0.0001;
-      if (moving) {
-        wish.normalize();
-        wishSpeed = input.sprint ? 11 : 7;
-      }
-
-      // terrain slow/speed
-      var b = terrain ? terrain._biome(this.position.x, this.position.z) : 1;
-      var biomeSlow = (b === 0 || b === 3) ? 0.82 : (b === 2 ? 0.9 : 1.0);
-      // road bonus via golden route proximity
-      var onRoad = terrain ? terrain._distToPoly(this.position.x, this.position.z, HD.GOLDEN_ROUTE) < 10 : false;
-      if (onRoad) biomeSlow *= 1.25;
-      wishSpeed *= biomeSlow;
-
-      // stamina
-      if (input.sprint && moving && this.stamina > 2) {
-        this.stamina -= dt * 22;
-        if (this.stamina < 0) this.stamina = 0;
-      } else {
-        this.stamina += dt * 14;
-        if (this.stamina > this.maxStamina) this.stamina = this.maxStamina;
-      }
-      if (this.stamina <= 0) wishSpeed = Math.min(wishSpeed, 6);
-
-      // state machine
-      if (input.jump && grounded && this.state !== 'jump' && this.state !== 'glide') {
-        this.state = 'jump';
-        this.velocity.y = 7.2;
-      }
-      if (inWater) {
-        this.state = 'swim';
-        wishSpeed = 4;
-        if (input.jump) this.velocity.y += 6;
-      } else if (this.state === 'jump' || this.state === 'fall') {
-        if (this.velocity.y > 0 || !grounded) this.state = grounded ? 'land' : 'fall';
-        if (input.glide && !grounded && this.velocity.y < 0) this.state = 'glide';
-      } else if (this.glide && !grounded) {
-        this.state = 'glide';
+      var h = this;
+      var moveX = (input.left ? -1 : 0) + (input.right ? 1 : 0);
+      var moveZ = (input.up ? 1 : 0) + (input.down ? -1 : 0);
+      var moving = moveX !== 0 || moveZ !== 0;
+      var sprint = input.sprint ? 14 : 9;
+      // determine state based on conditions
+      if (h.mounted) {
+        h.state = 'ride';
+      } else if (h.inWater) {
+        h.state = 'swim';
+      } else if (h.glide) {
+        h.state = 'glide';
+      } else if (h.climbing) {
+        h.state = 'climb';
+      } else if (input.attack) {
+        h.state = 'attack';
+      } else if (input.block) {
+        h.state = 'block';
+      } else if (input.dodge) {
+        h.state = 'dodge';
+      } else if (moving && input.sprint) {
+        h.state = 'run';
       } else if (moving) {
-        this.state = input.sprint && this.stamina > 0 ? 'run' : 'walk';
+        h.state = 'walk';
       } else {
-        this.state = 'idle';
+        h.state = 'idle';
       }
-
-      // glide physics
-      if (this.state === 'glide') {
-        this.velocity.y = Math.max(this.velocity.y, -2.6);
-        wishSpeed = 8;
-        this.glide = true;
-      } else {
-        this.glide = false;
-      }
-
-      // gravity
-      if (!inWater && this.state !== 'glide') {
-        this.velocity.y -= 26 * dt;
-        if (grounded && this.velocity.y < 0) this.velocity.y = 0;
-      }
-      if (inWater) {
-        this.velocity.y *= 0.92;
-        var gh = this._groundHeight(terrain);
-        if (gh !== null && this.position.y < gh + 0.3) { this.position.y = gh + 0.3; this.velocity.y = 0; }
-      }
-
-      // apply wish movement with acceleration/friction
-      var accel = 26;
-      var friction = 0.88;
-      var moveDir = wish.clone().multiplyScalar(wishSpeed);
-      this.velocity.x += (moveDir.x - this.velocity.x) * accel * dt;
-      this.velocity.z += (moveDir.z - this.velocity.z) * accel * dt;
-      this.velocity.x *= Math.pow(friction, dt * 60);
-      this.velocity.z *= Math.pow(friction, dt * 60);
-
-      // climbing
-      if (input.up && this._climbProbe(terrain) && !grounded && this.stamina > 0 && !inWater) {
-        this.state = 'climb';
-        this.velocity.y = 2.4;
-        this.stamina -= dt * 18;
-      }
-
-      // dodge roll
-      if (input.dodge && this.stamina > 25 && grounded && this.state !== 'dodge') {
-        this.state = 'dodge';
-        this.stamina -= 25;
-        this._dodgeDir = wish.lengthSq() > 0 ? wish.clone() : this.facing.clone();
-        this._dodgeT = 0;
-      }
-
-      // integrate
-      this.position.add(this.velocity.clone().multiplyScalar(dt));
-      var gh = this._groundHeight(terrain);
-      if (gh !== null && !inWater && this.state !== 'glide' && this.state !== 'climb') {
-        if (this.position.y < gh + 0.95) {
-          this.position.y = gh + 0.95;
-          this.velocity.y = 0;
-        }
-      }
-      // keep within world
-      this.position.x = Math.max(-1950, Math.min(1950, this.position.x));
-      this.position.z = Math.max(-1950, Math.min(1950, this.position.z));
-
-      this.object.position.copy(this.position);
+      // advance animTime
+      h.animTime += dt * (h.speed / 5 || 1);
+      // smooth speed toward target
+      h.speed = clamp(h.speed, 0, 11);
+      if (moving) h.speed = sprint;
+      // update facing
       if (moving) {
-        this.facing.copy(wish);
-        this.object.lookAt(this.position.x + this.facing.x, this.position.y, this.position.z + this.facing.z);
+        h.facing.set(moveX, 0, moveZ).normalize();
       }
-      this.cameraPivot.position.copy(this.position).add(new THREE.Vector3(0, 1.45, 0));
-      this.cameraPivot.quaternion.copy(this.object.quaternion);
-
-      // animation visual
-      this._animateVisuals(dt, state, moving, inWater);
+      // call animation visuals
+      h._animateVisuals(dt, h.state, moving, h.inWater);
+      // update position based on speed and time
+      var fwd = new THREE.Vector3(h.facing.x, 0, h.facing.z);
+      if (moving && h.speed > 0) {
+        h.position.add(fwd.multiplyScalar(h.speed * dt));
+      }
+      h.object.position.copy(h.position);
     },
     _animateVisuals: function (dt, state, moving, inWater) {
-      var walk = Math.sin(this.animTime * (this.state === 'run' ? 18 : 10)) * 0.5;
-      this.cloak.rotation.x = -Math.PI / 2 + Math.sin(this.animTime * 6) * 0.15;
-      this.scarf.rotation.x = -0.6 + Math.sin(this.scarfPhase) * 0.35;
-      this.scarf.position.z = 0.35 + Math.cos(this.scarfPhase * 0.7) * 0.12;
-      if (this.state === 'glide') {
-        this.cloak.rotation.x = -Math.PI / 2 + 0.9;
-        this.scarf.rotation.x = -0.2;
+      if (!this.rig) return;
+      var st = this.state;
+      // advance the gait phase with dt so it tracks real time regardless of state calls
+      this.posePhase += dt * (st === 'run' ? 17 : (st === 'walk' || st === 'ride') ? 10 : 0);
+      this.scarfPhase += dt * 5;
+
+      var T = this.p;
+      // blended target params from the state machine (phase advances with animTime so the
+      // cycle keeps moving even if a caller holds posePhase static)
+      this._poseTarget(this._posePhaseNow(st));
+      var K = 14;
+      // smooth every pose parameter toward its target (no snapping)
+      function d(name, lambda) { T[name] = damp(T[name], T[name + 'Target'], lambda || K, dt); }
+      d('bob'); d('lean'); d('headYaw'); d('headPitch'); d('crouch'); d('dodgeRoll');
+      d('torsoTwist'); d('swimPitch'); d('armReach'); d('legFlutter'); d('swordSwing'); d('shieldRaise');
+      // phase offset handled by _poseTarget targets (arm/leg swing opposite signs there)
+      d('armSwingL', 16); d('armSwingR', 16); d('legLSwing', 16); d('legRSwing', 16);
+      d('armLBend', 16); d('armRBend', 16); d('legKBendL', 16); d('legKBendR', 16);
+      // mirror smoothed arm/leg values into derived joint params used by samplePose
+      T.shoulderSwingL = T.armSwingL;
+      T.shoulderSwingR = T.armSwingR;
+      T.elbowBendL = T.armLBend;
+      T.elbowBendR = T.armRBend;
+      T.hipSwingL = T.legLSwing;
+      T.hipSwingR = T.legRSwing;
+      T.kneeBendL = T.legKBendL;
+      T.kneeBendR = T.legKBendR;
+
+      // shadow visibility
+      this.shadow.visible = st !== 'swim' && st !== 'glide' && this.mounted !== 'boat';
+      if (this.shadow.visible) this.shadow.position.y = 0.02;
+
+      // continuous body sway from the current cycle phase (idle breathing, gait)
+      var t = Math.sin(this.posePhase * Math.PI * 2) * 0.5;
+      var cycle = (st === 'walk' || st === 'run') ? 0.5 : 0.0;
+      T.tScaleY = 1 + T.bob * 0.5 + cycle * t * 0.02;
+
+      // ---- apply rig ----
+      var rig = this.rig;
+      var cH = Math.cos(T.headYaw), sH = Math.sin(T.headYaw);
+      headQuat(rig.head, 0, T.headYaw, T.headPitch);
+      var lean = T.lean, twist = T.torsoTwist;
+      rig.torso.rotation.z = lean;
+      rig.torso.rotation.y = twist * 0.5;
+      rig.torso.rotation.x = -lean * 0.6;
+      rig.torso.scale.set(1, T.tScaleY, 1);
+      rig.hips.position.y = LEG_TOP + 0.02 - T.crouch * 0.35;
+      rig.hips.position.x = Math.sin(T.headYaw) * 0.02;
+
+      // arms: swing at shoulder, bend at elbow, rotation at wrist for sword/shield
+      rig.shoulderL.rotation.z = T.hipSwingL * -0.75;
+      rig.shoulderR.rotation.z = T.hipSwingR * -0.75;
+      rig.shoulderL.rotation.x = -T.armSwingL * 0.55;
+      rig.shoulderR.rotation.x = -T.armSwingR * 0.55;
+      rig.elbowL.rotation.x = T.elbowBendL;
+      rig.elbowR.rotation.x = T.elbowBendR;
+      rig.handL.rotation.y = -T.shieldRaise * 0.9;
+      rig.handR.rotation.y = T.swordSwing * 0.6;
+      // sword swings around the hand pivot so the blade arcs across the body
+      if (this.rig.swordPivot) {
+        this.rig.swordPivot.rotation.z = T.swordSwing * 0.9 + Math.sin(this.animTime * 9) * 0.05;
+        this.rig.swordPivot.rotation.x = T.swordSwing * 0.4;
+        this.rig.swordPivot.rotation.y = -T.swordSwing * 0.3;
       }
-      this.shadow.visible = this.state !== 'swim' && this.state !== 'glide';
+      if (this.rig.shieldPivot) {
+        this.rig.shieldPivot.rotation.z = T.shieldRaise * 0.7;
+        this.rig.shieldPivot.rotation.x = -T.shieldRaise * 0.6;
+      }
+
+      // legs: hip swing, knee bend (phase offset by half cycle), foot roll
+      rig.hipL.rotation.z = T.hipSwingL;
+      rig.hipR.rotation.z = T.hipSwingR;
+      rig.hipL.rotation.x = T.legLSwing * 0.4;
+      rig.hipR.rotation.x = T.legRSwing * 0.4;
+      rig.kneeL.rotation.x = T.kneeBendL;
+      rig.kneeR.rotation.x = T.kneeBendR;
+      rig.ankleL.rotation.x = -T.kneeBendL * 0.4;
+      rig.ankleR.rotation.x = -T.kneeBendR * 0.4;
+      if (st === 'swim') {
+        rig.kneeL.rotation.x = T.kneeBendL + Math.sin(this.posePhase * 2) * 0.35;
+        rig.kneeR.rotation.x = T.kneeBendR - Math.sin(this.posePhase * 2) * 0.35;
+      }
+
+      // climb: knees lift and torso presses toward the wall
+      if (st === 'climb') {
+        rig.hipL.rotation.z = Math.sin(this.posePhase) * 0.5;
+        rig.hipR.rotation.z = -Math.sin(this.posePhase) * 0.5;
+        rig.kneeL.rotation.x = 1.0 + Math.cos(this.posePhase) * 0.4;
+        rig.kneeR.rotation.x = 1.0 - Math.cos(this.posePhase) * 0.4;
+        rig.torso.rotation.x = 0.5;
+      }
+
+      // swim: horizontal body pitch, arm strokes, leg flutter kick
+      if (st === 'swim') {
+        rig.torso.rotation.x = T.swimPitch;
+        rig.hips.rotation.x = T.swimPitch * 0.5;
+        rig.hipL.rotation.x = Math.sin(this.posePhase) * 0.5;
+        rig.hipR.rotation.x = -Math.sin(this.posePhase) * 0.5;
+      }
+
+      // paraglide (glide): legs dangle, arms up, body sway
+      if (st === 'glide') {
+        rig.torso.rotation.x = -0.5;
+        rig.hipL.rotation.z = 0.35; rig.hipR.rotation.z = -0.35;
+        rig.kneeL.rotation.x = 0.35; rig.kneeR.rotation.x = 0.35;
+        rig.shoulderL.rotation.z = -2.2; rig.shoulderR.rotation.z = 2.2;
+        rig.elbowL.rotation.x = 0.3; rig.elbowR.rotation.x = 0.3;
+      }
+
+      // dodge: full body roll
+      if (T.dodgeRoll) {
+        this.object.rotation.z = T.dodgeRoll;
+        this.object.rotation.x = Math.sin(this.posePhase * Math.PI) * 0.3;
+      } else {
+        this.object.rotation.z = 0;
+        this.object.rotation.x = 0;
+      }
+
+      // crouch squash/stretch on the whole root when landing (squash then recover)
+      if (st === 'jump' || st === 'fall' || st === 'land') {
+        var vy = this.velocity ? this.velocity.y : 0;
+        if (this._prevGround && vy < 0) this._landSquash = 1;
+        this._prevGround = false;
+      } else {
+        this._prevGround = true;
+        this._landSquash = Math.max(0, this._landSquash - dt * 3);
+      }
+      T.tScaleY *= 1 - T.crouch * 0.12;
+      this.object.scale.set(HERO_SCALE * (1 + T.crouch * 0.1 + this._landSquash * 0.06), HERO_SCALE * (1 - T.crouch * 0.14 - this._landSquash * 0.1), HERO_SCALE * (1 + T.crouch * 0.1 + this._landSquash * 0.06));
+
+      // scarf/cape: 3 chained segments, lag and sway with speed and phase
+      var lag = Math.min(1, this.speed / 11);
+      var sway = Math.sin(this.scarfPhase) * (0.15 + lag * 0.5);
+      var clothY = -0.02 - lag * 0.06;
+      this.cloak.position.y = clothY;
+      this.cloak.rotation.z = 0.18 + sway * 0.6;
+      this.cloak.rotation.x = -1.35 + Math.sin(this.scarfPhase * 1.3) * 0.12;
+      this.scarf.rotation.z = -0.4 + sway * 1.1;
+      this.scarf.rotation.x = -0.25 + Math.sin(this.scarfPhase * 0.8) * 0.2;
+      this.scarf.position.y = clothY - 0.02 - lag * 0.05;
+      this.scarf.position.z = 0.22 + lag * 0.06;
+
+      // cape tilt follows torso lean a bit more
+      this.cloak.rotation.z += lean * 0.8;
+      this.cloak.rotation.y = twist * 0.7;
+
+      // ground shadow follows the hero's feet and shrinks when airborne
       if (this.shadow.visible) {
-        var gh = this._groundHeightHD();
-        this.shadow.position.y = 0.04;
-        // shadow scale by distance to ground
+        this.shadow.position.set(0, 0.01, 0);
+        this.shadow.scale.setScalar(this._landSquash > 0.5 ? 0.8 : 1);
       }
+    },
+    // sample rounded joint angles for headless tests
+    samplePose: function () {
+      var T = this.p;
+      return {
+        tRot: round3(T.tRot),
+        torsoRoll: round3(T.lean),
+        torsoTwist: round3(T.torsoTwist),
+        headYaw: round3(T.headYaw),
+        headPitch: round3(T.headPitch),
+        shoulderLSwing: round3(T.shoulderSwingL),
+        shoulderRSwing: round3(T.shoulderSwingR),
+        elbowLBend: round3(T.elbowBendL),
+        elbowRBend: round3(T.elbowBendR),
+        hipLSwing: round3(T.hipSwingL),
+        hipRSwing: round3(T.hipSwingR),
+        kneeLBend: round3(T.kneeBendL),
+        kneeRBend: round3(T.kneeBendR),
+        swordSwing: round3(T.swordSwing),
+        shieldRaise: round3(T.shieldRaise),
+        dodgeRoll: round3(T.dodgeRoll),
+        bob: round3(T.bob),
+        crouch: round3(T.crouch),
+        swimPitch: round3(T.swimPitch)
+      };
     },
     _groundHeight: function (terrain) {
       if (!terrain) return null;
@@ -276,8 +729,28 @@ var HD = window.HD || (window.HD = {});
       this.position.y = gh + 1.2;
       this.object.position.copy(this.position);
       this.animTime += dt * 2;
+      this.speed = Math.abs(sp);
+      this.state = 'ride';
+      if (this.rig) {
+        this._poseTarget(this.posePhase);
+        this.posePhase += dt * 6;
+        var T = this.p;
+        T.hipSwingL = damp(T.hipSwingL, 0, 10, dt);
+        T.hipSwingR = damp(T.hipSwingR, 0, 10, dt);
+        T.kneeBendL = damp(T.kneeBendL, 1.1, 8, dt);
+        T.kneeBendR = damp(T.kneeBendR, 1.1, 8, dt);
+        T.elbowBendL = damp(T.elbowBendL, 1.3, 8, dt);
+        T.elbowBendR = damp(T.elbowBendR, 1.3, 8, dt);
+        this._animateVisuals(dt, 'ride', false, false);
+      }
     },
   };
+
+  function headQuat(head, x, y, z) {
+    head.rotation.set(x, y, z);
+  }
+
+  function round3(v) { return Math.round(v * 1000) / 1000; }
 
   // ---- Horse model ----
   HD.horse = { object: null, active: false };
