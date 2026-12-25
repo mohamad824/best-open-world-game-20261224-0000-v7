@@ -210,40 +210,106 @@ var shotCam = null; // {pos, look} explicit shot camera override
         HD.creatures.bosses.splice(bi, 1);
       }
     }
-    if (mode === 'cover') {
+if (mode === 'cover') {
       var lx = -650, lz = -400;
       var lh = _groundAt(lx, lz);
-      var cx = -575, cz = -400;
+      var cx = -630, cz = -380;
       var ch = _groundAt(cx, cz);
-      HD.hero.position.set(cx, ch + 1.70, cz);
-      HD.hero.facing.set(-1, 0, 0).normalize();
-      HD.hero.object.rotation.y = -Math.PI/2 - 0.4;
-      if (HD.hero.rig) { HD.hero.rig.shoulderL.rotation.x = -0.9; HD.hero.rig.shoulderR.rotation.x = 0.7; HD.hero.rig.hipL.rotation.x = 0.6; HD.hero.rig.hipR.rotation.x = -0.5; }
-      HD.sky.timeOfDay = 0.78;
+      HD.hero.position.set(cx, ch + 0.95, cz);
+      // at Marlowe Homestead edge
+      HD.hero.facing.set(0.7071, 0, 0.7071).normalize();
+      if (HD.hero.rig) {
+        HD.hero.rig.shoulderL.rotation.x = -0.5; HD.hero.rig.shoulderR.rotation.x = 0.5;
+        HD.hero.rig.hipL.rotation.x = 0.3; HD.hero.rig.hipR.rotation.x = -0.3;
+        HD.hero.rig.elbowL.rotation.x = -0.5; HD.hero.rig.elbowR.rotation.x = -0.5;
+        HD.hero.rig.head.rotation.y = 0.1;
+      }
+      HD.sky.timeOfDay = 0.66;
       HD.sky.weather = 'clear';
       HD.inventory.coins = 250;
       HD.story.chapter = 3;
       yaw = Math.atan2(HD.hero.facing.x, HD.hero.facing.z);
       pitch = -0.25;
-      camDist = 15;
+      camDist = 12;
+      // camera: low close, slightly right of hero to show 3/4 face
       var fxc = HD.hero.facing.x, fzc = HD.hero.facing.z;
-      var camX = cx + fxc * 15, camZ = cz + fzc * 15;
+      var camX = cx + fxc * 12, camZ = cz + fzc * 12;
       var camH = _groundAt(camX, camZ);
-       shotCam = {
-        pos: new THREE.Vector3(camX, camH + 3.5, camZ),
-        look: new THREE.Vector3(cx, ch + 1.8, cz)
+      HD.hero.object.rotation.y = Math.atan2(camX - cx, camZ - cz);
+      shotCam = {
+        pos: new THREE.Vector3(camX, camH + 2.2, camZ),
+        look: new THREE.Vector3(cx + 4, ch + 1.7, cz)
       };
+      // horse: beside hero slightly rear
       if (HD.horse.object) {
-        HD.horse.object.position.set(-560, ch + 0.95, -390);
-        HD.horse.object.rotation.y = Math.PI / 2;
+        HD.horse.object.position.set(cx - 2, ch + 0.95, cz - 1);
+        HD.horse.object.rotation.y = -Math.PI/2 + 0.1;
       }
+      // village: Windmill of Bells at [-650, 40, -400] with lit windows/beacon
+      beacon = HD.LANDMARKS.find(function (l) { return l.name === 'Windmill of Bells'; });
+      if (beacon) {
+        var bh = _groundAt(beacon.pos[0], beacon.pos[2]);
+        var b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 12, 8), new THREE.MeshStandardMaterial({ color: beacon.color, emissive: beacon.color, emissiveIntensity: 0.8, transparent: true, opacity: 0.55 }));
+        b.position.set(beacon.pos[0], bh + 6, beacon.pos[2]); scene.add(b);
+        window.__HD_SHOT_BEACON__ = b;
+        // add lit windows to the windmill area
+        for (var i = 0; i < 6; i++) {
+          var wx = beacon.pos[0] + (Math.random() - 0.5) * 10;
+          var wz = beacon.pos[2] + (Math.random() - 0.5) * 10;
+          var wl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.6, 0.12), new THREE.MeshBasicMaterial({ color: 0xffd54f }));
+          wl.position.set(wx, bh + 1.5, wz); scene.add(wl);
+        }
+      // bridge over river midground - path from homestead to river
+      var bridgeAng = -Math.PI / 2;
+      var bridgeX = -650 + Math.cos(bridgeAng) * 80;
+      var bridgeZ = -400 + Math.sin(bridgeAng) * 80;
+      var bridgeH = _groundAt(bridgeX, bridgeZ);
+      var bridge = new THREE.Mesh(new THREE.BoxGeometry(12, 0.3, 8), new THREE.MeshStandardMaterial({ color: 0x8b5a2b, flatShading: true }));
+      bridge.position.set(bridgeX, bridgeH, bridgeZ);
+      bridge.rotation.y = bridgeAng;
+      scene.add(bridge);
+      // path stones leading to bridge
+      for (var pi = 0; pi < 10; pi++) {
+        var pa = (pi / 10) * Math.PI * 2;
+        var px = -650 + Math.cos(pa) * (20 + pi * 3);
+        var pz = -400 + Math.sin(pa) * (20 + pi * 3);
+        var ph = _groundAt(px, pz);
+        var stone = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.8), new THREE.MeshStandardMaterial({ color: 0x654321 }));
+        stone.position.set(px, ph + 0.1, pz); scene.add(stone);
+      }
+      var fwdX = cx - camX, fwdZ = cz - camZ;
+      var flen = Math.sqrt(fwdX * fwdX + fwdZ * fwdZ) || 1;
+      fwdX /= flen; fwdZ /= flen;
+      var rX = -fwdZ, rZ = fwdX;
+      for (var fi = 0; fi < 9; fi++) {
+        var s = (fi - 4) / 4;
+        var dist = 4 + Math.abs(s) * 2;
+        var fx = camX + fwdX * dist + rX * s * 2;
+        var fz = camZ + fwdZ * dist + rZ * s * 2;
+        var fh = _groundAt(fx, fz);
+        var stone = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.7), new THREE.MeshStandardMaterial({ color: 0x5d4037, flatShading: true }));
+        stone.position.set(fx, fh + 0.1, fz); scene.add(stone);
+        if (fi % 2 === 0) {
+          var tuft = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 4), new THREE.MeshStandardMaterial({ color: 0x66bb6a, flatShading: true }));
+          tuft.position.set(fx, fh + 0.35, fz); scene.add(tuft);
+        }
+      }
+
+      }
+      HD.shotObjective = { x: lx, z: lz };
+      // title ribbon visible for cover shot
+      var ribbon = document.getElementById('title-ribbon');
+      if (ribbon) ribbon.style.display = mode === 'cover' ? '' : 'none';
+      // compass hidden for cover shot
+      var compassEl = document.getElementById('compass');
+      if (compassEl) compassEl.style.display = mode === 'cover' ? 'none' : '';
       beacon = HD.LANDMARKS.find(function (l) { return l.name === 'Windmill of Bells'; });
       HD.shotObjective = { x: lx, z: lz };
-    } else if (mode === 'boss') {
+  } else if (mode === 'boss') {
        var cx = 1235, cz = -950;
        var ch = _groundAt(cx, cz);
        HD.hero.position.set(1240, ch + 0.95, -954);
-       HD.sky.timeOfDay = 0.58;
+       HD.sky.timeOfDay = 0.55;
        HD.sky.weather = 'clear';
        HD.story.chapter = 8;
        HD.hero.facing.set(1, 0, 0).normalize();
@@ -274,7 +340,9 @@ var shotCam = null; // {pos, look} explicit shot camera override
         var bh = _groundAt(bx, bz);
         ember.x = bx; ember.z = bz;
         ember.mesh.position.set(bx, bh, bz);
-         ember.mesh.scale.set(1.25, 1.25, 1.25);
+         ember.mesh.scale.set(1.4, 1.4, 1.4);
+         ember.mesh.rotation.x = 0;
+         ember.mesh.rotation.z = 0;
         ember.mesh.rotation.y = Math.atan2(HD.hero.position.x - bx, HD.hero.position.z - bz) + Math.PI;
         // telegraph pose
         var rig = ember.mesh.rig;
@@ -285,7 +353,7 @@ var shotCam = null; // {pos, look} explicit shot camera override
           rig.shoulderR.rotation.z = 0.5;
           rig.elbowL.rotation.x = -0.4;
           rig.elbowR.rotation.x = -0.4;
-          rig.head.rotation.x = 0.5;
+          rig.head.rotation.x = 0;
         }
         ember.mesh.rotation.y = Math.PI * 0.8;
         // clear scenery right of the golem and left of the hero so the boss read is unoccluded
@@ -392,10 +460,10 @@ var shotCam = null; // {pos, look} explicit shot camera override
         HD.hud.openMenu('inventory');
         HD.shotObjective = { x: cx, z: cz };
     } else if (mode === 'forest') {
-      var cx = 600, cz = 700;
+      var cx = 575, cz = 675;
       var ch = _groundAt(cx, cz);
       HD.hero.position.set(cx - 2, ch + 0.95, cz + 8);
-      HD.sky.timeOfDay = 0.72;
+      HD.sky.timeOfDay = 0.6;
       HD.sky.weather = 'clear';
       HD.story.chapter = 2;
       HD.hero.facing.set(0, 0, 1).normalize();
@@ -459,21 +527,12 @@ var shotCam = null; // {pos, look} explicit shot camera override
     }
     if (HD.terrain) {
       var hpx = HD.hero.position.x, hpz = HD.hero.position.z;
-      HD.terrain._clearPropsNear(hpx, hpz, 14);
-      if (shotCam && shotCam.pos) HD.terrain._clearPropsNear(shotCam.pos.x, shotCam.pos.z, 14);
+      HD.terrain._clearPropsNear(hpx, hpz, 3);
+      if (mode !== 'cover') {
+        if (shotCam && shotCam.pos) HD.terrain._clearPropsNear(shotCam.pos.x, shotCam.pos.z, 3);
+      }
       if (mode === 'cover') {
-        HD.terrain._clearPropsNear(hpx, hpz, 46);
-        if (shotCam && shotCam.pos) HD.terrain._clearPropsNear(shotCam.pos.x, shotCam.pos.z, 46);
-        var cam = shotCam ? shotCam.pos : null;
-        if (cam) {
-          var dx = hpx - cam.x, dz = hpz - cam.z;
-          var dist = Math.sqrt(dx * dx + dz * dz);
-          var n = Math.floor(dist / 6);
-          for (var si = 0; si <= n; si++) {
-            var t = si / Math.max(1, n);
-            HD.terrain._clearPropsNear(cam.x + dx * t, cam.z + dz * t, 18);
-          }
-        }
+        HD.terrain._clearPropsNear(hpx, hpz, 3);
       }
     }
     HD.hero.state = 'idle';
@@ -888,12 +947,14 @@ var shotCam = null; // {pos, look} explicit shot camera override
   function animate() {
     requestAnimationFrame(animate);
     var dt = clock.getDelta();
+    window.__HD_ENV_TICK = (window.__HD_ENV_TICK || 0) + dt;
+    HD.envTime = window.__HD_ENV_TICK;
     if (dt > 0.1) dt = 0.1;
     // always simulate sky/terrain/lights so the world is never a black void
     if (state !== 'shot') HD.sky.update(dt);
      HD.terrain.update(HD.hero.position.x, HD.hero.position.z);
      if (state === 'shot') {
-       HD.terrain._clearPropsNear(HD.hero.position.x, HD.hero.position.z, 46);
+       HD.terrain._clearPropsNear(HD.hero.position.x, HD.hero.position.z, 3);
      }
     if (state !== 'shot') HD.sky._updateLights();
     if (state === 'title') {

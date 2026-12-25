@@ -33,13 +33,14 @@ var HD = window.HD || (window.HD = {});
       this.scene = scene;
       this.camera = camera;
       this._buildLights();
+      this._setFog(this.timeOfDay, this.weather);
       this._buildStars();
       this._buildClouds();
       this._buildBirds();
-      this._setFog(this.timeOfDay, this.weather);
+      this._buildLifeParticles();
+      this._buildVignette();
       scene.add(camera);
       this._buildSkyDome();
-      this._buildParticles();
     },
     _skyPalette: function (t) {
       var top, bot;
@@ -116,18 +117,28 @@ var HD = window.HD || (window.HD = {});
         this._skyFallback(pal.top, pal.bottom);
       }
     },
-    _skyFallback: function (top, bot) {
+    _buildVignette: function () {
       var canvas = document.createElement('canvas');
       canvas.width = 256; canvas.height = 256;
       var ctx = canvas.getContext('2d');
-      var grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      grad.addColorStop(0, top.getStyle ? top.getStyle() : '#' + top.getHexString());
-      grad.addColorStop(1, bot.getStyle ? bot.getStyle() : '#' + bot.getHexString());
+      var grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.6)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       var tex = new THREE.CanvasTexture(canvas);
-      this.scene.background = tex;
-      this.skyUniforms = null;
+      tex.wrapS = THREE.ClampWrap;
+      tex.wrapT = THREE.ClampWrap;
+      this.vignetteMaterial = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+      this.vignette = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.vignetteMaterial);
+      this.vignette.position.z = -100;
+      this.vignette.scale.set(1280 / 720, 1, 1);
+      this.scene.add(this.vignette);
+    },
+    _updateVignette: function () {
+      if (this.vignette && this.vignetteMaterial) {
+        this.vignetteMaterial.opacity = 0.4 + 0.1 * Math.abs(Math.sin(this.timeOfDay * Math.PI * 2));
+      }
     },
     _updateSkyGradient: function (top, mid, bot) {
       var u = this.skyUniforms;
@@ -236,7 +247,7 @@ var HD = window.HD || (window.HD = {});
       this.scene.add(pts);
       return pts;
     },
-    _buildParticles: function () {
+    _buildLifeParticles: function () {
       var r = HD.noise.makePRNG((HD.DEFAULT_SEED || 7) + 11);
       function spawnAround() {
         var a = r() * Math.PI * 2;
@@ -249,6 +260,16 @@ var HD = window.HD || (window.HD = {});
       this.fireflies = this._makeParticlePoints(90, function () { return spawnAround(); }, 0xffe14d, 0.4);
       // leaves: drift downward in the forest band
       this.leaves = this._makeParticlePoints(120, function () { return spawnAround(); }, 0x9ccc65, 0.2);
+      // chimney smoke: rises from settlement chimneys
+      this.chimneySmoke = this._makeParticlePoints(60, function () {
+        var i = Math.floor(Math.random() * 20);
+        return { x: (Math.random() - 0.5) * 200, y: 2 + Math.random() * 30, z: (Math.random() - 0.5) * 200 };
+      }, 0x8f8f8f, 0.2);
+      // campfire sparks: brief glowing embers
+      this.campfireSparks = this._makeParticlePoints(30, function () {
+        var i = Math.floor(Math.random() * 10);
+        return { x: (Math.random() - 0.5) * 50, y: 1 + Math.random() * 20, z: (Math.random() - 0.5) * 50 };
+      }, 0xffa726, 0.3);
     },
     // ---------------------------------------------------------------- cycle
     setTime: function (t) { this.timeOfDay = t % 1; },
@@ -260,6 +281,9 @@ var HD = window.HD || (window.HD = {});
       this._updateClouds();
       this._updateBirds();
       this._updateLife();
+      this._updateVignette();
+      this._updateChimneySmoke();
+      this._updateCampfireSparks();
     },
     _updateLights: function () {
       var t = this.timeOfDay;
@@ -307,10 +331,12 @@ var HD = window.HD || (window.HD = {});
       var hz = sky.clone().lerp(new THREE.Color(0xffd54f), 0.45);
       var pal = this._skyPalette(t);
       this._updateSkyGradient(pal.top, sky, pal.bottom);
-      this.scene.fog.color.copy(fogColor);
-      this.hemi.color.copy(sky);
-      this.hemi.groundColor.copy(ground);
-      this.hemi.intensity = 0.5 + (0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b) * 0.8;
+      if (this.scene.fog) this.scene.fog.color.copy(fogColor);
+      if (this.hemi) {
+        this.hemi.color.copy(sky);
+        this.hemi.groundColor.copy(ground);
+        this.hemi.intensity = 0.5 + (0.2126 * sky.r + 0.7152 * sky.g + 0.0722 * sky.b) * 0.8;
+      }
 
       this.light.color.setHex(sunColor);
       this.light.intensity = sunInt * (this.weather === 'thunderstorm' ? 0.4 : 1);
@@ -319,12 +345,9 @@ var HD = window.HD || (window.HD = {});
       this.light.target.updateMatrixWorld();
 
       var vis = t >= 0.83 || t < 0.22;
-      this.sun.visible = !vis;
-      this.moon.visible = vis;
-      this.sun.position.copy(this.light.position).add(new THREE.Vector3(0, 40, 0));
-      this.moon.position.copy(this.light.position).add(new THREE.Vector3(0, -10, 0));
-      this.moon.material.color.setHex(sunColor);
-      this.starField.visible = vis;
+      if (this.sun) { this.sun.visible = !vis; this.sun.position.copy(this.light.position).add(new THREE.Vector3(0, 40, 0)); }
+      if (this.moon) { this.moon.visible = vis; this.moon.position.copy(this.light.position).add(new THREE.Vector3(0, -10, 0)); this.moon.material.color.setHex(sunColor); }
+      if (this.starField) this.starField.visible = vis;
     },
     _setFog: function (t, weather) {
       var density = 0.00022;
@@ -415,6 +438,50 @@ var HD = window.HD || (window.HD = {});
         }
         if (this.leaves.geometry.attributes.position) this.leaves.geometry.attributes.position.needsUpdate = true;
       }
+      if (this.chimneySmoke) {
+        var sArr = this.chimneySmoke.geometry.attributes.position.array;
+        for (var m = 0; m < sArr.length; m += 3) {
+          sArr[m + 1] += dt * 0.8;
+          if (sArr[m + 1] > 35) sArr[m + 1] = 2;
+          sArr[m] += Math.sin(t * 0.5 + m) * dt * 1;
+          sArr[m + 2] += Math.cos(t * 0.3 + m) * dt * 1;
+        }
+        if (this.chimneySmoke.geometry.attributes.position) this.chimneySmoke.geometry.attributes.position.needsUpdate = true;
+      }
+      if (this.campfireSparks) {
+        var cArr = this.campfireSparks.geometry.attributes.position.array;
+        for (var n = 0; n < cArr.length; n += 3) {
+          cArr[n + 1] -= dt * 1.5;
+          if (cArr[n + 1] < 0.5) cArr[n + 1] = 20 + Math.random() * 20;
+          cArr[n] += Math.sin(t * 1.2 + n) * dt * 2;
+          cArr[n + 2] += Math.cos(t * 0.8 + n) * dt * 2;
+        }
+        if (this.campfireSparks.geometry.attributes.position) this.campfireSparks.geometry.attributes.position.needsUpdate = true;
+      }
+    },
+    _updateChimneySmoke: function () {
+      if (!this.chimneySmoke) return;
+      var sArr = this.chimneySmoke.geometry.attributes.position.array;
+      for (var i = 0; i < sArr.length; i += 3) {
+        sArr[i + 1] += 0.5;
+        if (sArr[i + 1] > 40) sArr[i + 1] = 2;
+        sArr[i] += Math.sin(this.timeOfDay * 0.5 + i) * 0.3;
+        sArr[i + 2] += Math.cos(this.timeOfDay * 0.3 + i) * 0.3;
+      }
+      if (this.chimneySmoke.geometry.attributes.position) this.chimneySmoke.geometry.attributes.position.needsUpdate = true;
+    },
+    _updateCampfireSparks: function () {
+      if (!this.campfireSparks) return;
+      var cArr = this.campfireSparks.geometry.attributes.position.array;
+      for (var i = 0; i < cArr.length; i += 3) {
+        cArr[i + 1] -= 1;
+        if (cArr[i + 1] < 1) cArr[i + 1] = 15 + Math.random() * 15;
+        cArr[i] += Math.sin(this.timeOfDay * 1.5 + i) * 0.5;
+        cArr[i + 2] += Math.cos(this.timeOfDay * 1.0 + i) * 0.5;
+        var brightness = 0.5 + 0.5 * Math.abs(Math.sin(this.timeOfDay * 3));
+        this.campfireSparks.material.color.setHSV(0.08, 1, brightness);
+      }
+      if (this.campfireSparks.geometry.attributes.position) this.campfireSparks.geometry.attributes.position.needsUpdate = true;
     },
   };
 })();

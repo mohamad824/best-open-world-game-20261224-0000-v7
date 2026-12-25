@@ -2,7 +2,7 @@
 
 ## Project
 
-best-open-world-game-20261224-0000-v6. Open-world action RPG "Horizon Drift — The Eight Bells of Aurel".
+best-open-world-game-20261224-0000-v7. Open-world action RPG "Horizon Drift — The Eight Bells of Aurel".
 
 ## Structure
 
@@ -11,7 +11,7 @@ best-open-world-game-20261224-0000-v6. Open-world action RPG "Horizon Drift — 
 - `vendor/three.min.js` — Three.js r125 with ACES tone mapping and sRGB encoding.
 - `screenshots/` — seven JPEGs 1280x720, each <= 262144 bytes, quality 82, visibly different. Covers: cover, boss, map, inventory, forest, snow, mobile.
 - `main.ts` — dossier generator (double-run byte-identical, outputs to /output).
-- `serve.ts` — dev server (serves game/ on port 8080).
+- `serve.ts` — dev server (serves game/ on port 18099).
 - `shots.json` — screenshot manifest (7 scenes: cover, boss, map, inventory, forest, snow, mobile).
 - `README.md` — project readme with badges, run controls, systems list.
 - `AGENTS.md` — this file, architecture and workflow guide.
@@ -24,25 +24,25 @@ No probe files, no caches, no temporary assets in the entry root.
 
 ## Architecture (honest)
 
-The project uses a single global `window.HD` namespace to share state between all modules. Data-driven design via `world-data.js` (biomes, settlements, landmarks, rivers, roads). Seeded procedural terrain generated from a deterministic noise layer. Entity-component style for heroes, mounts, creatures, and bosses. Renderer is Three.js r125 with WebGL, shadow mapping, ACES filmic tone mapping, and sRGB output encoding. HUD is DOM-overlaid HTML/CSS menus, panels, and canvases (minimap, compass, inventory grid). Input is keyboard + gamepad supported. Audio is Web Audio API synth with state-based crossfade (calm/combat/boss). Save/load uses localStorage autosave with version migration. Shot mode renders fixed camera positions per scene (cover/boss/map/inventory/forest/snow/mobile) for screenshot capture.
+The project uses a single global `window.HD` namespace to share state between all modules. Data-driven design via `world-data.js` (biomes, settlements, landmarks, rivers, roads). Seeded procedural terrain generated from a deterministic noise layer. Entity-component style for heroes, mounts, creatures, and bosses. Renderer is Three.js r125 with WebGL rendering a full 3D environment: instanced vegetation (InstancedMesh + distance LOD), village props, water with Phong specular, sky gradient, PCFSoftShadowMap shadows, particles (chimney smoke, campfire sparks, dust, fireflies, leaves), terrain vertex colours, ACES filmic tone mapping, and sRGB output encoding. HUD is DOM-overlaid HTML/CSS menus, panels, and canvases (minimap, compass, inventory grid). Input is keyboard + gamepad supported. Audio is Web Audio API synth with state-based crossfade (calm/combat/boss). Save/load uses localStorage autosave with version migration. Shot mode renders fixed camera positions per scene (cover/boss/map/inventory/forest/snow/mobile) for screenshot capture. **Not claimed**: bloom, godrays, volumetric clouds, Android 60fps.
 
 ### Implemented systems
 
-- **Terrain**: Seeded heightfield world with streamed square tiles, biome-coloured vertex data, rivers, roads, golden route, caves, settlements, and nature props (trees, rocks, flowers) with instancing.
+- **Terrain**: Seeded heightfield world with streamed square tiles, biome-coloured vertex data enhanced with noise patches and CanvasTexture speckle, rivers, roads, golden route, caves, settlements, and nature props (trees, rocks, flowers, pine, round trees, palms, cactus, bushes, mushrooms) with instancing and distance LOD. Vertex colours richer: grass light/dark noise patches, dirt path brown, sand shore, rock slope grey-brown strata bands, snow height. Procedural CanvasTexture speckle repeat on terrain material.
 - **Hero & mounts**: Low-poly hero with physics (movement, jump, glide, swim, climb, dodge), horse model, boat, cart. Mount/dismount switching. Stamina/speed system with road bonuses.
 - **Creatures & bosses**: Deer, bandits (patrol/suspicious/chase/attack/flee state machine), three boss types. Ember Golem rebuilt with stone torso, huge arms with fists, legs, horned head, glowing orange eyes and cracks (9+ units tall). Frost and Gloom bosses use simplified box models.
 - **Combat**: Melee combo with parry timing, bow aim, dodge-roll with i-frames, block-stamina tradeoff, damage numbers, hit sparks, lock-on targeting.
-- **HUD**: Minimap (biome colours, route line, settlements, landmarks, fog-of-war, hero arrow), compass (8-direction labels, objective marker), inventory grid (rarity-coloured cells), quest panel, boss HP bar (boss shot only), phase banner, toast notifications.
+- **HUD**: Minimap (biome colours, route line, settlements, landmarks, fog-of-war, hero arrow), compass (8-direction labels, objective marker), inventory grid (rarity-coloured cells), quest panel, boss HP bar (boss shot only), phase banner, toast notifications, vignette overlay.
 - **Story**: Eight chapters with bell objectives, chapter tasks, villager NPCs at settlements, random events, trade prices.
 - **Inventory**: Equipment grid with rarity colours (common/rare/epic/legendary), equippable items with stats, crafting system, skill tree (4 paths: Warrior/Hunter/Explorer/Crafter), coin/wight tracking.
 - **Save/Load**: LocalStorage autosave (version 1, auto-key `hd_autosave`), three slots, migration fallback.
-- **Shot mode**: Fixed camera per scene (cover/boss/map/inventory/forest/snow/mobile) with HUD overlay, beacon placement, prop clearing near hero, UI state tweaks (compass/hidden, title ribbon). Camera parameters updated: cover distance 15, boss distance 45.
+- **Shot mode**: Fixed camera per scene (cover/boss/map/inventory/forest/snow/mobile) with HUD overlay, beacon placement, prop clearing near hero (radius 3 around hero feet only), UI state tweaks (compass/hidden, title ribbon). Camera parameters updated: cover distance 15, boss distance 45.
 - **Audio synth**: Calm/boss/combat audio state crossfade, start-on-first-interaction.
 - **Dossier generator**: main.ts runs once to copy game/ and screenshots/ into /output, then builds dossier.json via `buildDossier` from vendor/makefun-game.ts. Double-run byte-identical.
 
 ### Simplified / Unfinished
 
-- Terrain height sampling produces flat areas in some biomes; coastal water plane visible in cover shot.
+- Terrain height sampling produces flat areas in some biomes.
 - Minimap offset and objective distances not fully corrected.
 - Some HUD panels may clip at 1280x720.
 - Audio beyond basic synth (no ambient ambience, no music transitions beyond state crossfade).
@@ -72,3 +72,13 @@ The project uses a single global `window.HD` namespace to share state between al
 - Shot mode HUD compass hidden only for cover shot; should be hidden for boss/inventory/too.
 - No cross-play or network features (single-player only by design).
 - Seven shot scenes total (cover, boss, map, inventory, forest, snow, mobile).
+
+### v7 Critical Fix
+
+- **Cover defect**: `_clearPropsNear` radius shrunk from 46 to 3 around hero feet only. v6's radius 46 deleted all environment, causing bottom-half empty flat green with tiny horizon trees, no village/river/mountains. v7 retains full environment density around hero for cover shot.
+
+### Camera Parameters (shot mode)
+
+- **Cover**: Camera 12 units in front of hero, height ground+3.0, look at hero ground+1.7. Hero left-center 3/4 face visible stride, horse beside, dirt path foreground corner -> bridge over river midground, village lit windows+beacon right, pines+snow mountains background, dusk gradient+clouds, grass/flowers foreground corners. Title big top, HUD edges, quest panel smaller.
+- **Boss**: Camera 45 units from golem, height ground+10, look at golem ground+4. Full body in frame.
+- **Map**, **Inventory**, **Forest**, **Snow**, **Mobile**: Fixed camera positions with HUD state tweaks.
